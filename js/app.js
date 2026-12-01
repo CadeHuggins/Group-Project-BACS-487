@@ -7,13 +7,34 @@ const Store = {
     try { localStorage.setItem("tracker_" + key, JSON.stringify(value)); } catch (e) {}
   }
 };
- 
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
- 
-/* Potential = saved but not applied to yet */
-const STATUSES = ["Potential", "Applied", "Interview", "Offer", "Rejected"];
- 
+
+/* Statuses from the feature brief. Saved = tracking a job but not applied yet. */
+const STATUSES = ["Saved", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"];
+/* Only these statuses get follow-up email reminders */
+const FOLLOW_UP_STATUSES = ["Applied", "Interviewing"];
+const isFollowUpStatus = s => FOLLOW_UP_STATUSES.includes(s);
+
+/* Password rule. Must match the API, which requires 12 to 128 characters. */
+const PASSWORD_MIN = 12, PASSWORD_MAX = 128;
+function passwordProblem(pw) {
+  if (pw.length < PASSWORD_MIN) return "Password must be at least " + PASSWORD_MIN + " characters.";
+  if (pw.length > PASSWORD_MAX) return "Password must be " + PASSWORD_MAX + " characters or fewer.";
+  return "";
+}
+
+/* One-time upgrade of data saved by older versions (Potential -> Saved, Interview -> Interviewing) */
+(function upgradeOldStatuses() {
+  const jobs = Store.get("jobs", null);
+  if (!Array.isArray(jobs)) return;
+  const renamed = { Potential: "Saved", Interview: "Interviewing" };
+  let changed = false;
+  jobs.forEach(j => { if (renamed[j.status]) { j.status = renamed[j.status]; changed = true; } });
+  if (changed) Store.set("jobs", jobs);
+})();
+
 const PAGES = [
   { key: "landing",  href: "landing.html",  label: "Home",          desc: "Your jobs and internships at a glance" },
   { key: "todo",     href: "todo.html",     label: "To-Do List",    desc: "Follow-up emails, deadlines and your own tasks" },
@@ -23,7 +44,7 @@ const PAGES = [
   { key: "profile",  href: "profile.html",  label: "Profile",       desc: "Your name, school and contact details" },
   { key: "settings", href: "settings.html", label: "Settings",      desc: "Reminders, password and your data" }
 ];
- 
+
 /* ---------- Dates ---------- */
 function ymd(d) {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
@@ -42,22 +63,22 @@ function dueText(s) {
   if (n === 1) return "tomorrow";
   return "in " + n + " days";
 }
- 
+
 /* ---------- Settings (defaults + what the user saved) ---------- */
 function getSettings() {
   return { popup: true, followup: true, deadline: true, events: true, remind: false, weekly: false, followDays: 7, deadlineDays: 7, ...Store.get("settings", {}) };
 }
- 
+
 /* ---------- Jobs helpers ---------- */
-/* Applied/Interview jobs get a follow-up date automatically if none was set */
+/* Applied/Interviewing jobs get a follow-up date automatically if none was set */
 function ensureFollowUp(job) {
-  if (job.status === "Applied" || job.status === "Interview") {
+  if (isFollowUpStatus(job.status)) {
     if (!job.date) job.date = ymd(new Date());
     if (!job.followUp && !job.followUpSent) job.followUp = addDays(job.date, Number(getSettings().followDays) || 7);
   }
   return job;
 }
- 
+
 /* Opens the student's email app with a ready-to-edit follow-up message */
 function followUpMailto(job) {
   const me = Store.get("user", {});
@@ -68,22 +89,22 @@ function followUpMailto(job) {
     "Thank you for your time.\n\nBest regards,\n" + (me.name || "") + (me.email ? "\n" + me.email : "");
   return "mailto:" + (job.contact || "") + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
 }
- 
+
 /* ---------- Reminders ---------- */
 function getNotifications() {
   const s = getSettings();
   const jobs = Store.get("jobs", []), tasks = Store.get("tasks", []), events = Store.get("events", []);
   const out = [];
- 
+
   if (s.followup) jobs.forEach(j => {
-    if ((j.status === "Applied" || j.status === "Interview") && j.followUp && !j.followUpSent) {
+    if (isFollowUpStatus(j.status) && j.followUp && !j.followUpSent) {
       const n = daysUntil(j.followUp);
       if (n <= 0) out.push({ kind: "followup", id: j.id, n, title: "Send a follow-up email to " + j.company, detail: j.position + ", due " + dueText(j.followUp) });
     }
   });
- 
+
   if (s.deadline) jobs.forEach(j => {
-    if (j.status === "Potential" && j.deadline) {
+    if (j.status === "Saved" && j.deadline) {
       const n = daysUntil(j.deadline);
       if (n <= Number(s.deadlineDays)) out.push({
         kind: "deadline", id: j.id, n,
@@ -92,23 +113,23 @@ function getNotifications() {
       });
     }
   });
- 
+
   if (s.events) events.forEach(e => {
     const n = daysUntil(e.date);
     if (n === 0 || n === 1) out.push({ kind: "event", id: e.id, n, title: e.title, detail: e.type + " " + dueText(e.date) + (e.time ? " at " + e.time : "") });
   });
- 
+
   tasks.forEach(t => {
     if (!t.done && t.due) {
       const n = daysUntil(t.due);
       if (n <= 1) out.push({ kind: "task", id: t.id, n, title: t.title, detail: "To-do due " + dueText(t.due) });
     }
   });
- 
+
   out.forEach(o => { o.urgency = o.n < 0 ? "overdue" : (o.n === 0 ? "today" : "soon"); });
   return out.sort((a, b) => a.n - b.n);
 }
- 
+
 function notifActions(it) {
   if (it.kind === "followup") {
     const j = Store.get("jobs", []).find(x => x.id === it.id);
@@ -121,7 +142,7 @@ function notifActions(it) {
   if (it.kind === "task") return `<button type="button" class="small" data-act="done" data-id="${it.id}">Mark done</button>`;
   return "";
 }
- 
+
 function notifHtml(list) {
   if (!list.length) return `<li class="none">You are all caught up. No reminders right now.</li>`;
   return list.map(it => `
@@ -130,7 +151,7 @@ function notifHtml(list) {
       <div class="actions">${notifActions(it)}</div>
     </li>`).join("");
 }
- 
+
 function notifAction(btn) {
   const act = btn.dataset.act, id = Number(btn.dataset.id);
   let msg = "Updated";
@@ -154,10 +175,10 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]");
   if (b && b.closest(".notif, .act-scope")) notifAction(b);
 });
- 
+
 /* ---------- Header: links, Contents menu, reminder bell ---------- */
 const BELL_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
- 
+
 function renderHeader(active) {
   const navActive = (active === "profile" || active === "settings") ? "account" : active;
   const main = PAGES.filter(p => ["landing", "todo", "resume", "schedule", "account"].includes(p.key));
@@ -187,7 +208,7 @@ function renderHeader(active) {
   refreshBell();
   showReminderPopup();
 }
- 
+
 function initHeaderMenus() {
   const pairs = [["contents-btn", "contents-menu"], ["bell", "notif-panel"]];
   const closeAll = () => pairs.forEach(([b, p]) => { $(b).setAttribute("aria-expanded", "false"); $(p).classList.add("hidden"); });
@@ -203,7 +224,7 @@ function initHeaderMenus() {
   });
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeAll(); });
 }
- 
+
 function refreshBell() {
   const list = getNotifications();
   const c = $("bell-count");
@@ -213,17 +234,17 @@ function refreshBell() {
   const b = $("bell");
   if (b) b.setAttribute("aria-label", list.length ? "Reminders, " + list.length + " waiting" : "Reminders");
 }
- 
+
 /* Pop-up shown once per login session when reminders are waiting */
 function resetPopup() { try { sessionStorage.removeItem("tracker_popup_seen"); } catch (e) {} }
- 
+
 function showReminderPopup() {
   if (!getSettings().popup || /todo\.html$/.test(location.pathname)) return;
   try { if (sessionStorage.getItem("tracker_popup_seen") === "1") return; } catch (e) {}
   const list = getNotifications();
   if (!list.length) return;
   try { sessionStorage.setItem("tracker_popup_seen", "1"); } catch (e) {}
- 
+
   const box = document.createElement("div");
   box.className = "popup";
   box.id = "reminder-popup";
@@ -239,7 +260,7 @@ function showReminderPopup() {
   $("popup-close").addEventListener("click", () => box.remove());
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") box.remove(); });
 }
- 
+
 /* ---------- Small message at the bottom of the screen ---------- */
 let toastTimer;
 function toast(msg) {
