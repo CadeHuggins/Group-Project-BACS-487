@@ -1,0 +1,24 @@
+-- Platform totals for the ADMIN dashboard. Run only behind an admin check.
+-- Every count starts from the same set: current student accounts
+-- (not deleted, not demo, not staff/admin).
+WITH current_students AS (
+  SELECT id FROM students
+  WHERE role = 'student' AND NOT is_demo AND deleted_at IS NULL
+),
+current_resumes AS (
+  SELECT r.student_id
+  FROM resumes r JOIN current_students s ON s.id = r.student_id
+  WHERE r.deleted_at IS NULL
+),
+current_applications AS (
+  SELECT a.student_id, a.listing_id, a.date_applied
+  FROM applications a JOIN current_students s ON s.id = a.student_id
+  WHERE a.deleted_at IS NULL
+)
+SELECT
+  (SELECT count(*) FROM current_students)                                    AS registered_users,
+  (SELECT count(*) FROM current_resumes)                                     AS resumes_tracked,
+  (SELECT count(DISTINCT student_id) FROM current_resumes)                   AS students_with_resume,
+  (SELECT count(*) FROM current_applications WHERE date_applied IS NOT NULL) AS applications_submitted,
+  (SELECT count(DISTINCT listing_id) FROM current_applications)              AS saved_listings,
+  now()                                                                      AS as_of;
