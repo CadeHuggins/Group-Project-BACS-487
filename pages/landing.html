@@ -4,24 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Landing Page | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 
 <header id="header"></header>
+
 <main>
   <h2 id="welcome">Landing Page</h2>
-  <p class="muted" id="who" style="margin-top: -.5rem"></p>
+  <p class="muted" id="who" style="margin-top:-.5rem"></p>
 
   <!-- Contents: every page is one click away -->
-   <nav class="box" aria-labelledby="toc-h">
+  <nav class="box" aria-labelledby="toc-h">
     <h3 id="toc-h">Contents</h3>
     <ul class="toc" id="toc"></ul>
   </nav>
 
   <div class="stats">
     <div class="box"><b id="s-total">0</b>Total</div>
-    <div class="box"><b id="s-total">0</b>Total</div>
+    <div class="box"><b id="s-saved">0</b>Saved</div>
     <div class="box"><b id="s-applied">0</b>Applied</div>
     <div class="box"><b id="s-interview">0</b>Interviews</div>
     <div class="box"><b id="s-offer">0</b>Offers</div>
@@ -30,48 +31,67 @@
   <!-- To-do + reminders -->
   <div class="box">
     <h3>To-do and reminders</h3>
-    <p class="muted" style="margin-top:0">Follow-up emails to send and potential jobs to apply for.</p>
+    <p class="muted" style="margin-top:0">Follow-up emails to send and saved jobs to apply for.</p>
     <ul class="list" id="today-list"></ul>
     <p style="margin:.75rem 0 0"><a href="todo.html">Open the full to-do list</a></p>
   </div>
- 
+
   <!-- Function: Jobs applied to -->
   <div class="box">
     <h3>Jobs applied to</h3>
+    <p class="muted" style="margin-top:0">Hover over a row (or tap it on a phone) to see everything saved for that job.</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Company</th><th>Position</th><th>Status</th><th>Date</th><th>Link</th><th></th></tr></thead>
+        <thead><tr><th>Employer</th><th>Job title</th><th>Status</th><th>Deadline</th><th>Follow-up</th><th></th></tr></thead>
         <tbody id="jobs"></tbody>
       </table>
     </div>
   </div>
- 
+
   <!-- Function: Link job -->
   <div class="box">
     <h3>Link job</h3>
     <form id="link-form">
+      <p class="muted" style="margin-top:0">Only the job title and employer are required. No link is needed.</p>
       <div class="row">
-        <div><label for="company">Company</label><input id="company" type="text" required></div>
-        <div><label for="position">Position</label><input id="position" type="text" required></div>
+        <div><label for="position">Job title</label><input id="position" type="text" required></div>
+        <div><label for="company">Employer</label><input id="company" type="text" required></div>
       </div>
       <div class="row">
-        <div><label for="status">Status</label>
-          <select id="status"></select></div>
-        <div><label for="location">Location</label><input id="location" type="text" placeholder="City, State or Remote"></div>
-      </div>
-      <div class="row">
+        <div><label for="status">Status</label><select id="status"></select></div>
         <div><label for="date">Date applied</label><input id="date" type="date"></div>
-        <div><label for="deadline">Application deadline</label><input id="deadline" type="date"></div>
       </div>
       <div class="row">
-        <div><label for="follow">Follow-up date</label><input id="follow" type="date"></div>
+        <div><label for="follow">Next follow-up date</label><input id="follow" type="date"></div>
         <div><label for="contact">Contact email</label><input id="contact" type="email" placeholder="recruiter@company.com"></div>
       </div>
       <p class="hint" id="form-hint"></p>
-      <label for="link">Job link</label>
-      <input id="link" type="url" placeholder="https://">
-      <label for="notes">Notes</label>
-      <textarea id="notes" rows="2"></textarea>
+      <label for="resume-used">Resume used (optional)</label>
+      <select id="resume-used"></select>
+      <label for="notes">Private notes</label>
+      <textarea id="notes" rows="2" placeholder="Only you can see these"></textarea>
+
+      <details>
+        <summary>More about the job (optional)</summary>
+        <div class="row">
+          <div><label for="link">Posting URL</label><input id="link" type="url" placeholder="https://"></div>
+          <div><label for="source">Source</label><input id="source" type="text" placeholder="e.g. Handshake, company site"></div>
+        </div>
+        <div class="row">
+          <div><label for="location">Location</label><input id="location" type="text" placeholder="City, State"></div>
+          <div><label for="arrangement">Work arrangement</label>
+            <select id="arrangement"><option value="">Not sure</option><option>On-site</option><option>Hybrid</option><option>Remote</option></select></div>
+        </div>
+        <div class="row">
+          <div><label for="jobtype">Job type</label>
+            <select id="jobtype"><option value="">Not sure</option><option>Internship</option><option>Part-time</option><option>Full-time</option></select></div>
+          <div><label for="posted">Posting date</label><input id="posted" type="date"></div>
+        </div>
+        <label for="deadline">Application deadline</label>
+        <input id="deadline" type="date">
+        <label for="description">Description or requirements</label>
+        <textarea id="description" rows="3"></textarea>
+      </details>
       <button type="submit">Link job</button>
     </form>
   </div>
@@ -79,37 +99,37 @@
 
 <!-- Details card shown when hovering over a job row -->
 <div class="hover-card hidden" id="hover-card" role="tooltip"></div>
- 
-<script src="app.js"></script>
+
+<script src="../js/app.js"></script>
 <script>
   renderHeader("landing");
   const user = Store.get("user", { name: "Student" });
   $("welcome").textContent = "Welcome, " + (user.name || "Student");
   $("who").textContent = user.email ? "Signed in as " + user.email : "";
   $("toc").innerHTML = PAGES.map(p => `<li><a href="${p.href}"><b>${p.label}</b><span>${p.desc}</span></a></li>`).join("");
- 
+
   let jobs = Store.get("jobs", []);
   $("status").innerHTML = STATUSES.map(s => `<option ${s === "Applied" ? "selected" : ""}>${s}</option>`).join("");
   $("date").value = ymd(new Date());
- 
+
   /* ----- Table + stats + reminders ----- */
   function followCell(j) {
-    if (j.status !== "Applied" && j.status !== "Interview") return "-";
+    if (!isFollowUpStatus(j.status)) return "-";
     if (j.followUpSent) return "Sent";
     if (!j.followUp) return "-";
     return daysUntil(j.followUp) <= 0 ? `<span class="late">${niceDate(j.followUp)}</span>` : niceDate(j.followUp);
   }
- 
+
   function render() {
     hideCard();
     const count = s => jobs.filter(j => j.status === s).length;
     $("s-total").textContent = jobs.length;
-    $("s-potential").textContent = count("Potential");
+    $("s-saved").textContent = count("Saved");
     $("s-applied").textContent = count("Applied");
-    $("s-interview").textContent = count("Interview");
+    $("s-interview").textContent = count("Interviewing");
     $("s-offer").textContent = count("Offer");
     $("today-list").innerHTML = notifHtml(getNotifications().slice(0, 5));
- 
+
     $("jobs").innerHTML = jobs.length ? jobs.map(j => `
       <tr data-id="${j.id}" tabindex="0">
         <td><b>${esc(j.company)}</b></td>
@@ -124,14 +144,17 @@
     refreshBell();
   }
   window.onDataChanged = () => { jobs = Store.get("jobs", []); render(); };
- 
+
   /* ----- Hover card with every saved detail ----- */
   const card = $("hover-card");
   let hideTimer = null, currentRow = null;
- 
+
   function cardHtml(j) {
     const none = '<span class="muted">Not added</span>';
-    const follow = (j.status === "Applied" || j.status === "Interview")
+    const val = v => v ? esc(v) : none;
+    const clip = (v, n) => v && v.length > n ? v.slice(0, n) + "..." : v;
+    const resume = (Store.get("resumes", []).find(r => r.id === j.resumeId) || {}).name;
+    const follow = isFollowUpStatus(j.status)
       ? (j.followUpSent ? "Email sent" : (j.followUp ? niceDate(j.followUp) + " (" + dueText(j.followUp) + ")" : none))
       : none;
     return `
@@ -139,15 +162,20 @@
       <p class="sub">${esc(j.position)}</p>
       <dl>
         <dt>Status</dt><dd><span class="badge">${esc(j.status)}</span></dd>
-        <dt>Location</dt><dd>${j.location ? esc(j.location) : none}</dd>
-        <dt>Date applied</dt><dd>${j.date ? niceDate(j.date) : none}</dd>
+        <dt>Job type</dt><dd>${val(j.jobType)}</dd>
+        <dt>Location</dt><dd>${val([j.location, j.arrangement].filter(Boolean).join(", "))}</dd>
+        <dt>Posted</dt><dd>${j.posted ? niceDate(j.posted) : none}</dd>
         <dt>Deadline</dt><dd>${j.deadline ? niceDate(j.deadline) + " (" + dueText(j.deadline) + ")" : none}</dd>
+        <dt>Date applied</dt><dd>${j.date ? niceDate(j.date) : none}</dd>
         <dt>Follow-up</dt><dd>${follow}</dd>
-        <dt>Contact email</dt><dd>${j.contact ? esc(j.contact) : none}</dd>
-        <dt>Job link</dt><dd>${j.link ? `<a href="${esc(j.link)}" target="_blank" rel="noopener">Open posting</a>` : none}</dd>
-        <dt>Notes</dt><dd>${j.notes ? esc(j.notes) : none}</dd>
+        <dt>Contact email</dt><dd>${val(j.contact)}</dd>
+        <dt>Resume used</dt><dd>${val(resume)}</dd>
+        <dt>Source</dt><dd>${val(j.source)}</dd>
+        <dt>Posting URL</dt><dd>${j.link ? `<a href="${esc(j.link)}" target="_blank" rel="noopener">Open posting</a>` : none}</dd>
+        <dt>Description</dt><dd>${val(clip(j.description, 220))}</dd>
+        <dt>My notes</dt><dd>${val(clip(j.notes, 220))}</dd>
       </dl>
-      ${(j.status === "Applied" || j.status === "Interview") ? `<a class="btn small" href="${esc(followUpMailto(j))}">Draft follow-up email</a>` : ""}`;
+      ${isFollowUpStatus(j.status) ? `<a class="btn small" href="${esc(followUpMailto(j))}">Draft follow-up email</a>` : ""}`;
   }
   function placeCard(row) {
     const r = row.getBoundingClientRect(), w = card.offsetWidth, h = card.offsetHeight;
@@ -168,7 +196,7 @@
   }
   function hideCard() { clearTimeout(hideTimer); card.classList.add("hidden"); currentRow = null; }
   function hideCardSoon() { clearTimeout(hideTimer); hideTimer = setTimeout(hideCard, 250); }
- 
+
   $("jobs").addEventListener("mouseover", e => {
     const row = e.target.closest("tr[data-id]");
     if (!row) return;
@@ -190,13 +218,13 @@
     if (!row) return;
     if (currentRow === row) hideCard(); else showCard(row);
   });
- 
+
   /* ----- Table actions ----- */
   $("jobs").addEventListener("change", e => {
     const sel = e.target.closest(".status"); if (!sel) return;
     const j = jobs.find(x => x.id === Number(sel.dataset.id));
     j.status = sel.value;
-    if (j.status === "Applied" || j.status === "Interview") { j.followUpSent = false; ensureFollowUp(j); }
+    if (isFollowUpStatus(j.status)) { j.followUpSent = false; ensureFollowUp(j); }
     Store.set("jobs", jobs);
     render();
   });
@@ -207,26 +235,34 @@
     Store.set("jobs", jobs);
     render();
   });
- 
+
   /* ----- Link job form ----- */
+  function fillResumeChoices() {
+    const list = Store.get("resumes", []);
+    $("resume-used").innerHTML = '<option value="">None</option>' + list.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("");
+  }
   function syncForm() {
-    const potential = $("status").value === "Potential";
-    $("date").disabled = potential; $("follow").disabled = potential;
-    $("form-hint").textContent = potential
-      ? "Add an application deadline and we will remind you before it passes."
+    const saved = $("status").value === "Saved";
+    $("date").disabled = saved; $("follow").disabled = saved;
+    $("form-hint").textContent = saved
+      ? "Add an application deadline under More about the job and we will remind you before it passes."
       : "Leave the follow-up date blank and we will remind you " + getSettings().followDays + " days after you applied.";
   }
   $("status").addEventListener("change", syncForm);
- 
+
   $("link-form").addEventListener("submit", e => {
     e.preventDefault();
-    const potential = $("status").value === "Potential";
+    const saved = $("status").value === "Saved";
     const job = {
-      id: Date.now(), company: $("company").value.trim(), position: $("position").value.trim(),
-      status: $("status").value, location: $("location").value.trim(),
-      date: potential ? "" : $("date").value, deadline: $("deadline").value,
-      followUp: potential ? "" : $("follow").value, followUpSent: false,
-      contact: $("contact").value.trim(), link: $("link").value.trim(), notes: $("notes").value.trim()
+      id: Date.now(), added: new Date().toISOString(),
+      company: $("company").value.trim(), position: $("position").value.trim(),
+      status: $("status").value,
+      date: saved ? "" : $("date").value, followUp: saved ? "" : $("follow").value, followUpSent: false,
+      contact: $("contact").value.trim(), resumeId: Number($("resume-used").value) || null, notes: $("notes").value.trim(),
+      link: $("link").value.trim(), source: $("source").value.trim(),
+      location: $("location").value.trim(), arrangement: $("arrangement").value,
+      jobType: $("jobtype").value, posted: $("posted").value, deadline: $("deadline").value,
+      description: $("description").value.trim()
     };
     ensureFollowUp(job);
     jobs.unshift(job);
@@ -238,10 +274,10 @@
     render();
     toast("Job linked");
   });
- 
+
+  fillResumeChoices();
   syncForm();
   render();
 </script>
 </body>
 </html>
-</body>
