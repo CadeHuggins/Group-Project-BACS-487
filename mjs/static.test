@@ -1,0 +1,117 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { read, htmlFiles, inlineScripts, scriptProblems, pageScriptProblems, missingIds, brokenRefs } from "./lib/check.mjs";
+
+const appJs = read("js/app.js");
+const BRIEF_STATUSES = ["Saved", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"];
+
+describe("js/app.js", () => {
+  it("has no syntax errors or undefined names", () => assert.deepEqual(scriptProblems(appJs), []));
+});
+
+for (const file of ["index.html", ...htmlFiles()]) {
+  describe(file, () => {
+    const html = read(file);
+    const shared = file.startsWith("pages/") ? appJs : "";
+    it("scripts have no syntax errors, undefined names or clashing declarations", () => assert.deepEqual(pageScriptProblems(html, shared), []));
+    it("only looks up element ids that exist", () => assert.deepEqual(missingIds(html, shared), []));
+    it("links only to files that exist", () => assert.deepEqual(brokenRefs(file, html, shared), []));
+  });
+}
+
+describe("project rules", () => {
+  const frontend = [...htmlFiles(), "js/app.js", "css/style.css", "server-example/resumeHelperRoute.js"];
+
+  it("talks about the real backend (Node.js and Express), not ASP.NET", () => {
+    for (const f of frontend) assert.ok(!/ASP\.NET|Identity backend/i.test(read(f)), f + " still mentions ASP.NET");
+  });
+
+  it("uses the API's password rule (12 to 128 characters) everywhere", () => {
+    assert.match(appJs, /PASSWORD_MIN = 12, PASSWORD_MAX = 128/);
+    const reg = read("pages/register.html");
+    assert.match(reg, /<input id="password"[^>]*minlength="12"[^>]*maxlength="128"/);
+    assert.match(reg, /12 to 128 characters/);
+    assert.match(read("pages/settings.html"), /12 to 128 characters/);
+    for (const f of htmlFiles()) assert.ok(!/(?<![0-9])8 characters|length < 8/.test(read(f)), f + " still uses the old 8-character rule");
+  });
+
+  it("registration asks for name, email, username, password, year in school and resume", () => {
+    const reg = read("pages/register.html");
+    for (const id of ["fullname", "email", "username", "password", "year", "resume"]) assert.match(reg, new RegExp(`id="${id}"`), id);
+  });
+
+  it("login and registration load the stylesheet and script from the right folders", () => {
+    for (const f of ["pages/login.html", "pages/register.html"]) {
+      const html = read(f);
+      assert.match(html, /href="\.\.\/css\/style\.css"/, f);
+      assert.match(html, /src="\.\.\/js\/app\.js"/, f);
+    }
+  });
+
+  it("statuses match the feature brief and the database", () => {
+    const m = appJs.match(/const STATUSES = \[([^\]]+)\]/);
+    const front = [...m[1].matchAll(/"([^"]+)"/g)].map(x => x[1]);
+    assert.deepEqual(front, BRIEF_STATUSES);
+    const sql = read("db/migrations/001_init.sql");
+    const db = [...sql.match(/status IN \(([^)]+)\)/)[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
+    assert.deepEqual(db, BRIEF_STATUSES, "database CHECK list must equal the frontend list");
+  });
+
+  it("job type and work arrangement choices match the database", () => {
+    const html = read("pages/landing.html"), sql = read("db/migrations/001_init.sql");
+    const options = id => [...html.match(new RegExp(`<select id="${id}">([\\s\\S]*?)</select>`))[1].matchAll(/<option[^>]*>([^<]+)<\/option>/g)].map(x => x[1]).filter(x => x !== "Not sure");
+    const check = col => [...sql.match(new RegExp(`${col} IN \\(([^)]+)\\)`))[1].matchAll(/'([^']+)'/g)].map(x => x[1]);
+    assert.deepEqual(options("jobtype"), check("job_type"));
+    assert.deepEqual(options("arrangement"), check("work_arrangement"));
+  });
+
+  it("every page has the Contents menu so any page is reachable", () => {
+    for (const f of htmlFiles().filter(f => !/login|register/.test(f))) {
+      const html = read(f);
+      assert.match(html, /<header id="header"><\/header>/, f);
+      assert.match(html, /renderHeader\("/, f);
+    }
+    const hrefs = [...appJs.matchAll(/href: "([^"]+)"/g)].map(m => m[1]);
+    const appPages = htmlFiles().map(f => f.replace("pages/", "")).filter(f => !/^(login|register)\.html$/.test(f));
+    assert.deepEqual(hrefs.sort(), appPages.sort(), "PAGES list must name every page except login and register");
+  });
+});
+
+describe("these checks catch the bugs from the known-issues brief", () => {
+  const register = read("pages/register.html");
+  const regScript = inlineScripts(register)[0].code;
+
+  it("the real registration script is clean to begin with", () => assert.deepEqual(scriptProblems(regScript, appJs), []));
+
+  it("documment instead of document", () => {
+    const bad = `documment.querySelectorAll("section").forEach(s => s.classList.toggle("active"));`;
+    assert.ok(scriptProblems(bad, appJs).some(p => /'documment' is not defined/.test(p)));
+  });
+
+  it("an invalid callback such as 0 => {", () => {
+    const bad = regScript.replace('"submit", e => {', '"submit", 0 => {');
+    assert.notEqual(bad, regScript);
+    assert.ok(scriptProblems(bad, appJs).some(p => /Syntax error/.test(p)));
+  });
+
+  it("a call to a function that does not exist, such as newData()", () => {
+    const bad = regScript.replace("resetPopup();", "resetPopup();\n    newData();");
+    assert.ok(scriptProblems(bad, appJs).some(p => /'newData' is not defined/.test(p)));
+  });
+
+  it("a script that looks up a year input that is not on the page", () => {
+    const bad = register.replace(/<select id="year">[\s\S]*?<\/select>/, "");
+    assert.notEqual(bad, register);
+    assert.deepEqual(missingIds(bad, appJs), ["year"]);
+  });
+
+  it("a stylesheet or script path that does not match the file location", () => {
+    const bad = register.replace('href="../css/style.css"', 'href="css/style.css"').replace('src="../js/app.js"', 'src="app.js"');
+    assert.deepEqual(brokenRefs("pages/register.html", bad, appJs), ["app.js", "css/style.css"]);
+  });
+
+  it("a navigation link to a page that does not exist", () => {
+    const bad = register.replace('href="login.html"', 'href="signin.html"');
+    assert.deepEqual(brokenRefs("pages/register.html", bad, appJs), ["signin.html"]);
+  });
+});
