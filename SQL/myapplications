@@ -1,0 +1,10 @@
+-- A student's own tracked jobs: listing details joined with THEIR progress and notes.
+-- $1 = the signed-in student's id. Another student's notes can never appear here.
+SELECT a.id AS application_id, a.status, a.date_applied, a.next_follow_up, a.follow_up_sent,
+       a.contact_email, a.notes, a.resume_id,
+       l.id AS listing_id, l.title, l.employer, l.posting_url, l.source, l.location,
+       l.work_arrangement, l.job_type, l.posting_date, l.deadline, l.description
+FROM applications a
+JOIN listings l ON l.id = a.listing_id
+WHERE a.student_id = $1 AND a.deleted_at IS NULL
+ORDER BY a.created_at DESC;
