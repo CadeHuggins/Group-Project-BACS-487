@@ -1,0 +1,304 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import path from "node:path";
+import { readFile, mkdir } from "node:fs/promises";
+import { chromium } from "playwright";
+import { ROOT } from "./lib/db.mjs";
+
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".json": "application/json" };
+const overrides = {};   // lets a test serve a deliberately broken copy of a page
+const PAGES = ["landing", "todo", "resume", "schedule", "account", "profile", "settings"];
+const SHOTS = process.env.SCREENSHOT_DIR || "";
+
+const server = http.createServer(async (req, res) => {
+  const p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  if (overrides[p]) { res.writeHead(200, { "content-type": MIME[".html"] }); return res.end(overrides[p]); }
+  const file = path.resolve(ROOT, "." + (p === "/" ? "/index.html" : p));
+  if (!file.startsWith(ROOT + path.sep)) { res.writeHead(403); return res.end(); }
+  try { const buf = await readFile(file); res.writeHead(200, { "content-type": MIME[path.extname(file)] || "application/octet-stream" }); res.end(buf); }
+  catch { res.writeHead(404); res.end("not found"); }
+});
+
+const ymdOf = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const plusDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymdOf(d); };
+
+let browser, base, ctx, page;
+const problems = [];   // page errors, console errors, and failed downloads seen during the whole journey
+
+function watch(pg) {
+  pg.on("pageerror", e => problems.push("page error: " + e.message));
+  pg.on("console", m => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) problems.push("console: " + m.text()); });
+  pg.on("response", r => { if (r.status() >= 400 && !r.url().endsWith("/api/resume-helper")) problems.push(r.status() + " " + r.url()); });
+  pg.on("dialog", d => d.accept());
+}
+async function shot(pg, name, opts = {}) { if (SHOTS) { await mkdir(SHOTS, { recursive: true }); await pg.screenshot({ path: path.join(SHOTS, name + ".png"), ...opts }); } }
+
+before(async () => {
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  base = "http://127.0.0.1:" + server.address().port + "/pages/";
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox"] });
+  ctx = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  page = await ctx.newPage();
+  watch(page);
+});
+after(async () => { await browser?.close(); server.close(); });
+
+describe("student journey", () => {
+  it("the root index.html opens the login page", async () => {
+    await page.goto(base.replace("/pages/", "/"));
+    await page.waitForURL("**/pages/login.html");
+    assert.ok(await page.isVisible("#login-form"));
+  });
+
+  it("registration checks name, email and the 12 to 128 character password rule", async () => {
+    await page.goto(base + "register.html");
+    assert.ok(await page.isVisible("#year"), "year in school input exists");
+    await page.fill("#fullname", "Jordan Lee"); await page.fill("#username", "jlee");
+    const attempt = async (email, pw) => { await page.fill("#email", email); await page.fill("#password", ""); await page.$eval("#password", (el, v) => { el.value = v; }, pw); await page.click("button[type=submit]"); return page.textContent("#error"); };
+    assert.match(await attempt("bad-email", "x".repeat(12)), /valid email/);
+    assert.match(await attempt("jordan@school.edu", "x".repeat(11)), /at least 12/);
+    assert.match(await attempt("jordan@school.edu", "x".repeat(129)), /128 characters or fewer/);
+    assert.equal(await page.getAttribute("#password", "maxlength"), "128", "the field itself also stops typing at 128");
+    await page.fill("#password", "x".repeat(128));   // exactly the limit is allowed
+    await page.click("button[type=submit]");
+    await page.waitForURL("**/landing.html");
+  });
+
+  it("home shows the student's name and email, and the saved account has a creation date", async () => {
+    assert.match(await page.textContent("#welcome"), /Jordan Lee/);
+    assert.match(await page.textContent("#who"), /jordan@school\.edu/);
+    assert.ok(await page.evaluate(() => !!Store.get("user", {}).createdAt));
+  });
+
+  it("links jobs with the full form, and follow-up dates are set automatically", async () => {
+    const add = async o => {
+      await page.fill("#position", o.position); await page.fill("#company", o.company);
+      await page.selectOption("#status", o.status);
+      if (o.date) await page.fill("#date", o.date);
+      if (o.contact) await page.fill("#contact", o.contact);
+      if (o.notes) await page.fill("#notes", o.notes);
+      if (o.more) {
+        if (!(await page.$eval("#link-form details", d => d.open))) await page.click("#link-form summary");
+        for (const [id, v] of Object.entries(o.more)) { if (id === "arrangement" || id === "jobtype") await page.selectOption("#" + id, v); else await page.fill("#" + id, v); }
+      }
+      await page.click("#link-form button[type=submit]");
+    };
+    await add({ position: "Marketing Intern", company: "Acme Corp", status: "Applied", date: plusDays(-8), contact: "hr@acme.com", notes: "Met recruiter at career fair",
+      more: { link: "https://acme.com/jobs/1", source: "Handshake", location: "Denver, CO", arrangement: "Hybrid", jobtype: "Internship", posted: plusDays(-20), description: "Plan social media campaigns." } });
+    await add({ position: "Data Analyst Intern", company: "Northside Bank", status: "Saved", more: { location: "Remote", deadline: plusDays(3) } });
+    await add({ position: "Assistant", company: "Plain Co", status: "Applied", date: plusDays(0) });
+
+    assert.equal(await page.locator("#jobs tr[data-id]").count(), 3);
+    const jobs = await page.evaluate(() => Store.get("jobs", []));
+    const by = n => jobs.find(j => j.company === n);
+    assert.equal(by("Acme Corp").followUp, plusDays(-1), "8 days ago + 7 day default");
+    assert.equal(by("Northside Bank").followUp, "", "a Saved job has no follow-up");
+    assert.equal(by("Northside Bank").date, "", "a Saved job has no date applied");
+    assert.ok(by("Acme Corp").added, "listing keeps the date it was added");
+    assert.equal(by("Acme Corp").jobType, "Internship");
+  });
+
+  it("hovering over a job shows everything saved about it", async () => {
+    await page.locator("#jobs tr[data-id]").nth(2).scrollIntoViewIfNeeded();   // scrolling closes the card, so scroll first
+    await page.waitForTimeout(150);
+    await page.locator("#jobs tr[data-id]").nth(2).hover();   // newest first, so Acme is last
+    await page.waitForSelector("#hover-card:not(.hidden)");
+    const card = await page.textContent("#hover-card");
+    for (const t of ["Acme Corp", "Marketing Intern", "Applied", "Internship", "Denver, CO, Hybrid", "hr@acme.com", "Handshake", "Open posting",
+                     "Plan social media campaigns.", "Met recruiter at career fair", "Draft follow-up email"])
+      assert.ok(card.includes(t), "hover card should show: " + t);
+    await shot(page, "home-hover");
+    await page.mouse.move(5, 5);
+    await page.waitForSelector("#hover-card.hidden", { state: "attached", timeout: 2000 });
+    await page.locator("#jobs tr[data-id]").nth(1).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(100);
+    await page.locator("#jobs tr[data-id]").nth(1).hover();
+    await page.waitForSelector("#hover-card:not(.hidden)");
+    const saved = await page.textContent("#hover-card");
+    assert.ok(saved.includes("Northside Bank") && saved.includes("Remote") && saved.includes("Not added"));
+    await page.mouse.move(5, 5);
+  });
+
+  it("every page is reachable from the Contents section and the header Contents menu", async () => {
+    const toc = await page.$$eval("#toc a", as => as.map(a => a.getAttribute("href")));
+    assert.deepEqual(toc.sort(), PAGES.map(p => p + ".html").sort());
+    await page.click("#contents-btn");
+    assert.equal((await page.$$("#contents-menu a")).length, 7);
+    await shot(page, "home-contents-menu");
+    await page.keyboard.press("Escape");
+  });
+
+  it("the bell lists follow-up emails and saved-job deadlines, and Draft email opens a ready message", async () => {
+    assert.equal(await page.textContent("#bell-count"), "2");
+    await page.click("#bell");
+    const panel = await page.textContent("#notif-panel");
+    assert.ok(panel.includes("Send a follow-up email to Acme Corp"));
+    assert.ok(panel.includes("Apply to Northside Bank"));
+    await shot(page, "home-bell");
+    const href = decodeURIComponent(await page.getAttribute("#notif-panel a:has-text('Draft email')", "href"));
+    assert.ok(href.startsWith("mailto:hr@acme.com?subject=Following up on my Marketing Intern application"));
+    assert.ok(href.includes("Jordan Lee"));
+    await page.click("#notif-panel button[data-act=sent]");
+    assert.ok(await page.isVisible("#notif-panel"), "panel stays open");
+    assert.equal(await page.textContent("#bell-count"), "1");
+    await page.keyboard.press("Escape");
+  });
+
+  it("to-do page: tasks, saved jobs, progress", async () => {
+    await page.goto(base + "todo.html");
+    await page.fill("#t-title", "Ask Prof. Lee for a reference"); await page.fill("#t-due", plusDays(0));
+    await page.click("#task-form button[type=submit]");
+    assert.ok((await page.textContent("#tasks")).includes("Ask Prof. Lee"));
+    assert.equal(await page.textContent("#bell-count"), "2");
+    assert.ok((await page.textContent("#potential")).includes("Northside Bank"));
+    await shot(page, "todo", { fullPage: true });
+    await page.click("#potential button[data-act=applied]");
+    assert.ok((await page.textContent("#potential")).includes("No saved jobs"));
+    const j = await page.evaluate(() => Store.get("jobs", []).find(x => x.company === "Northside Bank"));
+    assert.equal(j.status, "Applied"); assert.ok(j.followUp && j.date);
+    await page.check("#tasks input[type=checkbox]");
+    assert.match(await page.textContent("#progress-text"), /^1 of 1/);
+  });
+
+  it("settings: saves, switches reminders off, and enforces the password rule", async () => {
+    await page.goto(base + "settings.html");
+    await page.uncheck("#s-followup"); await page.fill("#s-followdays", "5");
+    await page.click("#notif-form button[type=submit]");
+    assert.ok(await page.evaluate(() => getSettings().followup === false && getSettings().followDays === 5));
+    assert.ok(!(await page.evaluate(() => getNotifications().some(n => n.kind === "followup"))));
+    await page.fill("#pw-old", "x"); await page.fill("#pw-new", "short"); await page.fill("#pw-new2", "short");
+    await page.click("#pw-form button[type=submit]");
+    assert.match(await page.textContent("#pw-error"), /at least 12/);
+    await page.fill("#pw-new", "a-long-enough-password"); await page.fill("#pw-new2", "a-different-password!");
+    await page.click("#pw-form button[type=submit]");
+    assert.match(await page.textContent("#pw-error"), /do not match/);
+    await shot(page, "settings", { fullPage: true });
+    await page.check("#s-followup");
+    await page.click("#notif-form button[type=submit]");
+  });
+
+  it("profile: sign-in email is read-only, other details save, and the account page shows them", async () => {
+    await page.goto(base + "profile.html");
+    assert.equal(await page.inputValue("#email"), "jordan@school.edu");
+    assert.ok(await page.$eval("#email", e => e.readOnly), "sign-in email cannot be edited");
+    await page.fill("#school", "State University"); await page.fill("#major", "Business Analytics");
+    await page.click("#profile-form button[type=submit]");
+    await shot(page, "profile", { fullPage: true });
+    await page.goto(base + "account.html");
+    assert.ok((await page.textContent("#profile-sum")).includes("State University"));
+    assert.ok((await page.textContent("#profile-sum")).includes("Member since"));
+    assert.ok(await page.isVisible("main a[href='profile.html']") && await page.isVisible("main a[href='settings.html']"));
+    const activity = await page.textContent("#activity-sum");
+    assert.match(activity, /Saved opportunities3/);
+    assert.match(activity, /Submitted applications3/);
+    assert.match(activity, /Current resume versions0/);
+    await shot(page, "account", { fullPage: true });
+  });
+
+  it("resume editor starts with the student's name and email, and the AI helper falls back to built-in tips", async () => {
+    await page.goto(base + "resume.html");
+    assert.equal(await page.inputValue("#r-email"), "jordan@school.edu");
+    assert.equal(await page.inputValue("#r-full"), "Jordan Lee");
+    await page.fill("#r-summary", "I was responsible for helping customers at a store.");
+    await page.selectOption("#ai-section", "summary"); await page.fill("#ai-job", "Marketing Intern at Acme");
+    await page.click("#ai-run");
+    await page.waitForSelector("#ai-out:not(.hidden)");
+    assert.match(await page.textContent("#ai-status"), /not connected/);
+    const tips = await page.textContent("#ai-tips");
+    assert.match(tips, /first-person/); assert.match(tips, /action verbs/); assert.match(tips, /numbers/);
+    await shot(page, "resume-ai", { fullPage: true });
+    await page.fill("#r-name", "Marketing v1");
+    await page.click("#editor button[type=submit]");
+    await page.goto(base + "account.html");
+    assert.match(await page.textContent("#activity-sum"), /Current resume versions1/);
+  });
+
+  it("the AI helper uses the server's answer when the endpoint exists", async () => {
+    await page.route("**/api/resume-helper", route => route.fulfill({ json: { tips: ["Mention your campus job."], suggestion: "Supported 200 customers weekly." } }));
+    await page.goto(base + "resume.html");
+    await page.fill("#r-summary", "Helped customers.");
+    await page.click("#ai-run");
+    await page.waitForSelector("#ai-rewrite-wrap:not(.hidden)");
+    assert.equal(await page.textContent("#ai-status"), "");
+    await page.click("#ai-apply");
+    assert.equal(await page.inputValue("#r-summary"), "Supported 200 customers weekly.");
+    await page.unroute("**/api/resume-helper");
+  });
+
+  it("scheduling shows the alert email, and an event today adds a reminder", async () => {
+    await page.goto(base + "schedule.html");
+    assert.match(await page.textContent("#alert-email"), /jordan@school\.edu/);
+    const before = Number(await page.textContent("#bell-count").catch(() => "0")) || 0;
+    await page.fill("#title", "Interview with Acme"); await page.selectOption("#type", "Interview"); await page.fill("#date", plusDays(0));
+    await page.click("#event-form button[type=submit]");
+    assert.equal(Number(await page.textContent("#bell-count")), before + 1);
+  });
+
+  it("the login pop-up shows once per session when reminders are waiting", async () => {
+    const p2 = await ctx.newPage(); watch(p2);
+    await p2.goto(base + "login.html");
+    await p2.fill("#username", "jordan@school.edu"); await p2.fill("#password", "anything");
+    await p2.click("button[type=submit]");
+    await p2.waitForURL("**/landing.html");
+    assert.match(await p2.textContent("#welcome"), /Jordan Lee/, "logging in by email keeps the saved profile");
+    assert.ok(await p2.isVisible("#reminder-popup"), "pop-up appears");
+    await shot(p2, "home-popup");
+    await p2.click("#popup-close");
+    await p2.reload();
+    assert.ok(!(await p2.isVisible("#reminder-popup")), "not shown again in the same session");
+    await shot(p2, "home", { fullPage: true });
+    await p2.close();
+  });
+
+  it("data saved by the older version (Potential / Interview) is upgraded to the new statuses", async () => {
+    await page.goto(base + "landing.html");
+    await page.evaluate(() => Store.set("jobs", [
+      { id: 1, company: "Old Co", position: "A", status: "Potential", deadline: "" },
+      { id: 2, company: "Old Co 2", position: "B", status: "Interview", date: "2026-01-01", followUp: "", followUpSent: true }]));
+    await page.reload();
+    const statuses = await page.evaluate(() => Store.get("jobs", []).map(j => j.status));
+    assert.deepEqual(statuses, ["Saved", "Interviewing"]);
+  });
+
+  it("every page fits a phone screen without sideways scrolling and has no errors", async () => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    for (const f of [...PAGES, "login", "register"]) {
+      await page.goto(base + f + ".html");
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+      assert.ok(!overflow, f + " scrolls sideways on a phone");
+    }
+    await page.goto(base + "landing.html");
+    await page.click("#contents-btn");
+    await shot(page, "mobile-menu");
+    await page.setViewportSize({ width: 1200, height: 900 });
+  });
+
+  it("no page errors, console errors or missing files during the whole journey", () => assert.deepEqual(problems, []));
+});
+
+describe("the browser checks catch the bugs from the known-issues brief", () => {
+  const load = async html => {
+    overrides["/pages/broken.html"] = html;
+    const pg = await ctx.newPage(); const errors = [];
+    pg.on("pageerror", e => errors.push(e.message));
+    await pg.goto(base + "broken.html");
+    await pg.close();
+    delete overrides["/pages/broken.html"];
+    return errors;
+  };
+  it("addEventListner (misspelled) stops the registration script", async () => {
+    const good = (await readFile(path.join(ROOT, "pages/register.html"), "utf8"));
+    assert.deepEqual(await load(good), [], "the real page loads cleanly");
+    const errors = await load(good.replace('.addEventListener("submit"', '.addEventListner("submit"'));
+    assert.ok(errors.some(e => /addEventListner is not a function/.test(e)), "got: " + errors.join(" | "));
+  });
+  it("a stylesheet path that does not match the file location is reported as a missing file", async () => {
+    const good = await readFile(path.join(ROOT, "pages/login.html"), "utf8");
+    overrides["/pages/broken.html"] = good.replace("../css/style.css", "css/style.css");
+    const pg = await ctx.newPage(); const missing = [];
+    pg.on("response", r => { if (r.status() === 404) missing.push(r.url()); });
+    await pg.goto(base + "broken.html"); await pg.close(); delete overrides["/pages/broken.html"];
+    assert.ok(missing.some(u => u.endsWith("/pages/css/style.css")));
+  });
+});
