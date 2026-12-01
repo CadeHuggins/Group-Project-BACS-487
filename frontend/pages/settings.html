@@ -60,11 +60,20 @@
   </form>
  
   <div class="box">
-    <h3>Your data</h3>
-    <p class="muted" style="margin-top:0">In this version your information is saved in this browser only.</p>
-    <button type="button" class="alt" id="export">Download my data</button>
-    <button type="button" class="danger" id="clear">Clear jobs, tasks and events</button>
-  </div>
+        <h3>Your data</h3>
+
+        <p class="muted" style="margin-top:0">
+            Data export and deletion are coming soon.
+        </p>
+
+        <button type="button" class="alt" id="export" disabled>
+            Download my data
+        </button>
+
+        <button type="button" class="danger" id="clear" disabled>
+            Clear jobs, tasks and events
+        </button>
+    </div>
 </main>
  
 <script src="/frontend/js/app.js"></script>
@@ -300,27 +309,7 @@ loadAccountEmail();
   });
  
   /* ----- Your data ----- */
-  function exportMyData() {
-    const out = {};
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith("tracker_")) out[k.slice(8)] = JSON.parse(localStorage.getItem(k));
-      }
-    } catch (e) {}
-    const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = "application-tracker-data.json";
-    document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(url);
-  }
-  $("export").addEventListener("click", exportMyData);
-  $("clear").addEventListener("click", () => {
-    if (!confirm("Clear all jobs, tasks and events? This cannot be undone. Your profile and settings are kept.")) return;
-    ["jobs", "tasks", "events"].forEach(k => Store.set(k, []));
-    refreshBell();
-    toast("Jobs, tasks and events cleared");
-  });
+  
 </script>
 </body>
 </html>
