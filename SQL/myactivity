@@ -1,0 +1,8 @@
+-- A student's own totals ($1 = the signed-in student's id, taken from the session, never from the request).
+SELECT
+  (SELECT count(*) FROM applications
+    WHERE student_id = $1 AND deleted_at IS NULL)                               AS saved_opportunities,
+  (SELECT count(*) FROM applications
+    WHERE student_id = $1 AND deleted_at IS NULL AND date_applied IS NOT NULL)  AS submitted_applications,
+  (SELECT count(*) FROM resumes
+    WHERE student_id = $1 AND deleted_at IS NULL)                               AS current_resume_versions;
