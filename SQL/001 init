@@ -1,0 +1,112 @@
+-- ============================================================
+-- 001_init.sql: Application Tracker database (PostgreSQL 13+)
+--
+-- Follows the MVP feature brief:
+--   students      one row per student (also staff/admin accounts)
+--   listings      the JOB (title, employer, deadline...). Shared.
+--   applications  ONE STUDENT'S PROGRESS on a listing. Private.
+--   resumes       resume versions. The file lives in private storage;
+--                 this table keeps only its storage key and owner.
+--
+-- Not created here: the "session" table. connect-pg-simple creates
+-- it automatically when the server starts.
+--
+-- Apply with:  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/migrations/001_init.sql
+-- ============================================================
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version     text PRIMARY KEY,
+  applied_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------- students ----------
+CREATE TABLE students (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- internal user ID
+  display_name     text NOT NULL CHECK (char_length(btrim(display_name)) BETWEEN 1 AND 100),
+  email            text NOT NULL CHECK (position('@' IN email) > 1),  -- sign-in email
+  auth_provider    text NOT NULL DEFAULT 'local' CHECK (auth_provider IN ('local', 'microsoft')),
+  password_hash    text,                                          -- local sign-in only (never the password itself)
+  provider_subject text,                                          -- Microsoft's stable account identifier
+  role             text NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'staff', 'admin')),
+  is_demo          boolean NOT NULL DEFAULT false,
+  created_at       timestamptz NOT NULL DEFAULT now(),            -- account creation date
+  deleted_at       timestamptz,                                   -- soft delete
+  CONSTRAINT students_sign_in_method CHECK (
+       (auth_provider = 'local'     AND password_hash IS NOT NULL)
+    OR (auth_provider = 'microsoft' AND provider_subject IS NOT NULL)
+  )
+);
+-- One live account per email (case-insensitive) and per Microsoft identity
+CREATE UNIQUE INDEX students_email_key ON students (lower(email)) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX students_provider_key ON students (auth_provider, provider_subject) WHERE provider_subject IS NOT NULL;
+
+-- ---------- listings (describes the job, holds nothing private) ----------
+CREATE TABLE listings (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),    -- listing ID
+  title            text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 200),
+  employer         text NOT NULL CHECK (char_length(btrim(employer)) BETWEEN 1 AND 200),
+  posting_url      text CHECK (posting_url ~* '^https?://'),
+  source           text,
+  location         text,
+  work_arrangement text CHECK (work_arrangement IN ('On-site', 'Hybrid', 'Remote')),
+  job_type         text CHECK (job_type IN ('Internship', 'Part-time', 'Full-time')),
+  posting_date     date,
+  deadline         date,
+  description      text CHECK (char_length(description) <= 5000),
+  created_at       timestamptz NOT NULL DEFAULT now(),            -- when the listing was added
+  created_by       uuid REFERENCES students (id) ON DELETE SET NULL
+);
+-- Entering the same posting URL twice reuses one listing. Manual entries (no URL) are never merged.
+CREATE UNIQUE INDEX listings_posting_url_key ON listings (lower(posting_url)) WHERE posting_url IS NOT NULL;
+
+-- ---------- resumes ----------
+CREATE TABLE resumes (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  student_id        uuid NOT NULL REFERENCES students (id) ON DELETE CASCADE,   -- owner ID
+  label             text NOT NULL CHECK (char_length(btrim(label)) BETWEEN 1 AND 100),
+  original_filename text NOT NULL,
+  storage_key       text NOT NULL UNIQUE,                         -- where the private file lives. Never expose publicly.
+  content_type      text,
+  size_bytes        integer CHECK (size_bytes >= 0),
+  uploaded_at       timestamptz NOT NULL DEFAULT now(),
+  deleted_at        timestamptz,                                  -- "remove" = soft delete, then delete the stored file
+  UNIQUE (id, student_id)                                         -- lets applications prove the resume belongs to the same student
+);
+CREATE INDEX resumes_student_idx ON resumes (student_id) WHERE deleted_at IS NULL;
+
+-- ---------- applications (ONE student's progress on a listing) ----------
+CREATE TABLE applications (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  student_id     uuid NOT NULL REFERENCES students (id) ON DELETE CASCADE,      -- owner ID
+  listing_id     uuid NOT NULL REFERENCES listings (id),
+  status         text NOT NULL DEFAULT 'Saved'
+                 CHECK (status IN ('Saved', 'Applied', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn')),
+  date_applied   date,                                            -- set once the student has submitted
+  next_follow_up date,
+  follow_up_sent boolean NOT NULL DEFAULT false,
+  contact_email  text,
+  notes          text CHECK (char_length(notes) <= 5000),         -- PRIVATE to this student
+  resume_id      uuid,                                            -- resume version used (optional)
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  deleted_at     timestamptz,
+  -- A student can only attach their own resume (not checked while resume_id is NULL)
+  FOREIGN KEY (resume_id, student_id) REFERENCES resumes (id, student_id)
+);
+-- A student tracks a listing once. They can track it again after removing it.
+CREATE UNIQUE INDEX applications_student_listing_key ON applications (student_id, listing_id) WHERE deleted_at IS NULL;
+CREATE INDEX applications_student_idx ON applications (student_id) WHERE deleted_at IS NULL;
+CREATE INDEX applications_listing_idx ON applications (listing_id);
+
+CREATE FUNCTION set_updated_at() RETURNS trigger AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER applications_set_updated_at BEFORE UPDATE ON applications
+  FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+INSERT INTO schema_migrations (version) VALUES ('001_init');
+COMMIT;
