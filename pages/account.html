@@ -4,15 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Account Page | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
- 
+
 <header id="header"></header>
- 
+
 <main>
   <h2>Account Page</h2>
- 
+
   <div class="two">
     <!-- Link to the Profile page -->
     <div class="box">
@@ -24,7 +24,7 @@
       <ul class="sum" id="profile-sum"></ul>
       <a class="btn" href="profile.html" style="margin-top:1rem">Edit profile</a>
     </div>
- 
+
     <!-- Link to the Settings page -->
     <div class="box">
       <h3>Settings</h3>
@@ -32,14 +32,20 @@
       <a class="btn" href="settings.html" style="margin-top:1rem">Open settings</a>
     </div>
   </div>
- 
-  <!-- Function: Job Types -->
+
+  <!-- My activity: personal totals only -->
   <div class="box" style="margin-top:1rem">
+    <h3>My activity</h3>
+    <ul class="sum" id="activity-sum"></ul>
+  </div>
+
+  <!-- Function: Job Types -->
+  <div class="box">
     <h3>Job Types</h3>
     <p class="muted" style="margin-top:0">Pick the kinds of roles you are looking for.</p>
     <div class="opts" id="types"></div>
   </div>
- 
+
   <!-- Function: Stats on applied jobs -->
   <div class="box">
     <h3>Stats on applied jobs</h3>
@@ -48,25 +54,33 @@
     <p class="muted" id="rate"></p>
   </div>
 </main>
- 
-<script src="app.js"></script>
+
+<script src="../js/app.js"></script>
 <script>
   renderHeader("account");
- 
+
   /* ----- Profile and settings summaries ----- */
   const user = Store.get("user", {});
   $("avatar").textContent = ((user.name || "S").trim().charAt(0) || "S").toUpperCase();
   $("a-name").textContent = user.name || "Student";
   $("a-email").textContent = user.email || "No email added yet";
   const row = (k, v) => `<li><span>${k}</span><span>${esc(v || "Not added")}</span></li>`;
-  $("profile-sum").innerHTML = row("School", user.school) + row("Major", user.major) + row("Year", user.year);
- 
+  $("profile-sum").innerHTML = row("School", user.school) + row("Major", user.major) + row("Year", user.year) +
+    row("Member since", user.createdAt ? niceDate(user.createdAt.slice(0, 10)) : "");
+
   const s = getSettings();
   const onoff = v => v ? "On" : "Off";
   $("settings-sum").innerHTML =
     row("Login pop-up", onoff(s.popup)) + row("Follow-up reminders", s.followup ? "On, after " + s.followDays + " days" : "Off") +
     row("Deadline reminders", s.deadline ? "On, " + s.deadlineDays + " days before" : "Off") + row("Event reminders", onoff(s.events));
- 
+
+  /* ----- My activity (definitions follow the feature brief) ----- */
+  const mine = Store.get("jobs", []);
+  $("activity-sum").innerHTML =
+    row("Saved opportunities", String(mine.length)) +
+    row("Submitted applications", String(mine.filter(j => j.date).length)) +
+    row("Current resume versions", String(Store.get("resumes", []).length));
+
   /* ----- Job Types ----- */
   const TYPES = ["Internship", "Part-time", "Full-time (entry level)", "Co-op", "Research", "Remote"];
   let chosen = Store.get("jobTypes", []);
@@ -76,7 +90,7 @@
     Store.set("jobTypes", chosen);
     toast("Job types saved");
   });
- 
+
   /* ----- Stats on applied jobs ----- */
   const jobs = Store.get("jobs", []);
   if (!jobs.length) $("stats-sub").textContent = "No jobs linked yet. Add one from the Home page to see your stats.";
@@ -85,9 +99,9 @@
     const pct = jobs.length ? Math.round((n / jobs.length) * 100) : 0;
     return `<div class="bar-row"><span>${st}</span><div class="bar"><i class="${st === "Offer" ? "gold" : ""}" style="width:${pct}%"></i></div><b>${n}</b></div>`;
   }).join("");
-  const applied = jobs.filter(j => j.status !== "Potential");
+  const applied = jobs.filter(j => j.status !== "Saved");
   if (applied.length) {
-    const good = applied.filter(j => j.status === "Interview" || j.status === "Offer").length;
+    const good = applied.filter(j => j.status === "Interviewing" || j.status === "Offer").length;
     $("rate").textContent = "Response rate: " + Math.round((good / applied.length) * 100) + "% of applications reached an interview or offer";
   }
 </script>
