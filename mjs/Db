@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const readSql = rel => readFileSync(path.join(ROOT, rel), "utf8");
+
+export async function openDb() {
+  if (process.env.TEST_DATABASE_URL) {
+    const { default: pg } = await import("pg");
+    const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+    await client.connect();
+    const schema = "t_" + Math.random().toString(36).slice(2, 10);
+    await client.query(`CREATE SCHEMA ${schema}`);
+    // Only this temporary schema is searched, so tables already in "public" cannot interfere
+    await client.query(`SET search_path TO ${schema}`);
+    return {
+      engine: "postgres",
+      query: (sql, params) => client.query(sql, params),
+      exec: sql => client.query(sql),
+      close: async () => {
+        try { await client.query("ROLLBACK"); } catch {}   // a failed migration can leave the transaction aborted
+        try { await client.query(`DROP SCHEMA ${schema} CASCADE`); } finally { await client.end(); }
+      }
+    };
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
+  const db = new PGlite();
+  return { engine: "pglite", query: (sql, params) => db.query(sql, params), exec: sql => db.exec(sql), close: () => db.close() };
+}
+
+/* A database with the migration applied */
+export async function migratedDb() {
+  const db = await openDb();
+  try {
+    await db.exec(readSql("db/migrations/001_init.sql"));
+  } catch (err) {
+    await db.close();   // never leave a connection open, or the test run would hang
+    throw err;
+  }
+  return db;
+}
+
+/* ---- small helpers that insert rows and return the new id ---- */
+export async function addStudent(db, o = {}) {
+  const n = o.name || "Student";
+  const r = await db.query(
+    `INSERT INTO students (display_name, email, role, is_demo, deleted_at, auth_provider, password_hash)
+     VALUES ($1, $2, $3, $4, $5, 'local', 'hash') RETURNING id`,
+    [n, o.email || n.toLowerCase().replace(/\W+/g, ".") + "@school.edu", o.role || "student", !!o.demo, o.deleted ? new Date() : null]);
+  return r.rows[0].id;
+}
+export async function addListing(db, o = {}) {
+  const r = await db.query(
+    `INSERT INTO listings (title, employer, posting_url, deadline) VALUES ($1, $2, $3, $4) RETURNING id`,
+    [o.title || "Marketing Intern", o.employer || "Acme Corp", o.url ?? null, o.deadline ?? null]);
+  return r.rows[0].id;
+}
+export async function track(db, studentId, listingId, o = {}) {
+  const r = await db.query(
+    `INSERT INTO applications (student_id, listing_id, status, date_applied, notes, resume_id, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [studentId, listingId, o.status || "Saved", o.applied ?? null, o.notes ?? null, o.resumeId ?? null, o.deleted ? new Date() : null]);
+  return r.rows[0].id;
+}
+let keyCounter = 0;
+export async function addResume(db, studentId, o = {}) {
+  const r = await db.query(
+    `INSERT INTO resumes (student_id, label, original_filename, storage_key, deleted_at)
+     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [studentId, o.label || "Resume v1", o.file || "resume.pdf", "private/" + (++keyCounter) + "-" + Math.random().toString(36).slice(2), o.deleted ? new Date() : null]);
+  return r.rows[0].id;
+}
+export const dashboard = async db => {
+  const r = await db.query(readSql("db/queries/admin-dashboard.sql"));
+  const row = r.rows[0];
+  return { ...Object.fromEntries(Object.entries(row).filter(([k]) => k !== "as_of").map(([k, v]) => [k, Number(v)])), as_of: row.as_of };
+};
