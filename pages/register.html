@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Registration | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
 
@@ -12,62 +12,63 @@
   <h1>Application <span>Tracker</span></h1>
   <nav><a href="login.html">Login</a><a href="register.html" class="active">Register</a></nav>
 </header>
- 
+
 <main class="narrow">
   <h2>Registration</h2>
   <form class="box" id="register-form" novalidate>
     <!-- Function: Name -->
     <label for="fullname">Full name</label>
     <input id="fullname" type="text" autocomplete="name" required>
- 
+
     <!-- Function: Email -->
     <label for="email">Email</label>
     <input id="email" type="email" autocomplete="email" placeholder="you@school.edu" required>
- 
+
     <!-- Function: Username -->
     <label for="username">Username</label>
     <input id="username" type="text" autocomplete="username" required>
- 
-    <!-- Function: Password -->
+
+    <!-- Function: Password (12 to 128 characters, same rule as the API) -->
     <label for="password">Password</label>
-    <input id="password" type="password" autocomplete="new-password" required>
-    <span class="muted">At least 8 characters.</span>
- 
+    <input id="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+    <span class="muted">Use 12 to 128 characters.</span>
+
     <!-- Function: Year in school -->
     <label for="year">Year in school</label>
     <select id="year"><option>Freshman</option><option>Sophomore</option><option>Junior</option><option>Senior</option><option>Graduate</option></select>
- 
+
     <!-- Function: Resume -->
     <label for="resume">Resume (optional)</label>
     <input id="resume" type="file" accept=".pdf,.doc,.docx">
- 
-    <p class="error hidden" id="error"></p>
+
+    <p class="error hidden" id="error" role="alert"></p>
     <button type="submit" class="block">Create account</button>
   </form>
   <p class="muted" style="text-align:center">Already registered? <a href="login.html">Log in</a></p>
 </main>
- 
-<script src="app.js"></script>
+
+<script src="../js/app.js"></script>
 <script>
-  // Wireframe registration: saves to this browser only.
-  // The real account is created by the ASP.NET Core Identity backend.
+  // Prototype registration: saves to this browser only.
+  // The real account is created by the Node.js/Express API.
   $("register-form").addEventListener("submit", e => {
     e.preventDefault();
     const err = $("error");
     const fail = msg => { err.textContent = msg; err.classList.remove("hidden"); };
- 
+
     const fullname = $("fullname").value.trim();
     const email = $("email").value.trim();
     const username = $("username").value.trim();
- 
+
     if (!fullname) return fail("Please enter your full name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Please enter a valid email address, like you@school.edu.");
     if (!username) return fail("Please choose a username.");
-    if ($("password").value.length < 8) return fail("Password must be at least 8 characters.");
- 
-    // The password is never stored here. The backend will hash and store it.
-    Store.set("user", { name: fullname, email, username, year: $("year").value });
- 
+    const weak = passwordProblem($("password").value);
+    if (weak) return fail(weak);
+
+    // The password is never stored here. The server will hash and store it.
+    Store.set("user", { name: fullname, email, username, year: $("year").value, createdAt: new Date().toISOString() });
+
     const file = $("resume").files[0];
     if (file) {
       const resumes = Store.get("resumes", []);
