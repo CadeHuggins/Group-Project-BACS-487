@@ -4,29 +4,29 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>To-Do List | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="../css/style.css">
 </head>
 <body>
- 
+
 <header id="header"></header>
- 
+
 <main>
   <h2>To-Do List</h2>
- 
+
   <!-- Auto reminders: follow-up emails, deadlines, events -->
   <div class="box">
     <h3>Reminders from your applications</h3>
     <p class="muted" style="margin-top:0">Follow-up emails to send, deadlines coming up and events happening soon.</p>
     <ul class="list" id="auto-list"></ul>
   </div>
- 
-  <!-- Potential internships and jobs -->
+
+  <!-- Saved internships and jobs -->
   <div class="box">
-    <h3>Potential internships and jobs</h3>
-    <p class="muted" style="margin-top:0">Saved jobs you have not applied to yet, earliest deadline first.</p>
+    <h3>Saved internships and jobs</h3>
+    <p class="muted" style="margin-top:0">Jobs you are tracking but have not applied to yet, earliest deadline first.</p>
     <ul class="list act-scope" id="potential"></ul>
   </div>
- 
+
   <div class="two">
     <form class="box" id="task-form">
       <h3>Add a task</h3>
@@ -43,27 +43,27 @@
       <button type="button" class="alt small" id="clear-done" style="margin-top:1rem">Clear completed tasks</button>
     </div>
   </div>
- 
+
   <div class="box" style="margin-top:1rem">
     <h3>My tasks</h3>
     <ul class="list" id="tasks"></ul>
   </div>
 </main>
- 
-<script src="app.js"></script>
+
+<script src="../js/app.js"></script>
 <script>
   renderHeader("todo");
   let tasks = Store.get("tasks", []);
- 
+
   function renderTodo() {
     tasks = Store.get("tasks", []);
     const jobs = Store.get("jobs", []);
- 
+
     // Reminders that come from applications and the calendar
     $("auto-list").innerHTML = notifHtml(getNotifications().filter(n => n.kind !== "task"));
- 
-    // Potential jobs
-    const pot = jobs.filter(j => j.status === "Potential").sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
+
+    // Saved jobs
+    const pot = jobs.filter(j => j.status === "Saved").sort((a, b) => (a.deadline || "9999").localeCompare(b.deadline || "9999"));
     $("potential").innerHTML = pot.length ? pot.map(j => `
       <li class="notif ${j.deadline && daysUntil(j.deadline) < 0 ? "overdue" : ""}">
         <div><b>${esc(j.company)}</b>
@@ -73,8 +73,8 @@
           ${j.link ? `<a class="btn small alt" href="${esc(j.link)}" target="_blank" rel="noopener">Open posting</a>` : ""}
         </div>
       </li>`).join("")
-      : `<li class="none">No potential jobs yet. On the Home page, link a job with the status Potential.</li>`;
- 
+      : `<li class="none">No saved jobs yet. On the Home page, link a job with the status Saved.</li>`;
+
     // My tasks
     const sorted = [...tasks].sort((a, b) => (a.done - b.done) || (a.due || "9999").localeCompare(b.due || "9999"));
     $("tasks").innerHTML = sorted.length ? sorted.map(t => {
@@ -85,14 +85,14 @@
         <button type="button" class="small danger" data-deltask="${t.id}" aria-label="Delete ${esc(t.title)}">&times;</button>
       </li>`;
     }).join("") : `<li class="none">No tasks yet. Add one above.</li>`;
- 
+
     const done = tasks.filter(t => t.done).length;
     $("progress-text").textContent = done + " of " + tasks.length + " tasks done";
     $("progress-bar").style.width = (tasks.length ? Math.round(done / tasks.length * 100) : 0) + "%";
     refreshBell();
   }
   window.onDataChanged = renderTodo;
- 
+
   $("task-form").addEventListener("submit", e => {
     e.preventDefault();
     tasks.unshift({ id: Date.now(), title: $("t-title").value.trim(), due: $("t-due").value, done: false });
@@ -115,7 +115,7 @@
     tasks = tasks.filter(t => !t.done);
     Store.set("tasks", tasks); renderTodo(); toast("Completed tasks cleared");
   });
- 
+
   renderTodo();
 </script>
 </body>
