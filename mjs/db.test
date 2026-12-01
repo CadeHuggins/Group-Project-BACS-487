@@ -1,0 +1,239 @@
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { migratedDb, openDb, readSql, addStudent, addListing, track, addResume, dashboard } from "./lib/db.mjs";
+
+const VIOLATION = /violates|duplicate key|constraint/i;
+const cases = {};   // each test gets its own fresh database
+
+async function fresh(t) {
+  const db = await migratedDb();
+  t.after(() => db.close());
+  return db;
+}
+
+describe("migration", () => {
+  it("creates the four tables and records its version", async t => {
+    const db = await fresh(t);
+    const r = await db.query(`SELECT table_name FROM information_schema.tables
+                              WHERE table_schema = current_schema() ORDER BY 1`);
+    assert.deepEqual(r.rows.map(x => x.table_name), ["applications", "listings", "resumes", "schema_migrations", "students"]);
+    const v = await db.query("SELECT version FROM schema_migrations");
+    assert.deepEqual(v.rows.map(x => x.version), ["001_init"]);
+  });
+
+  it("refuses to run twice (nothing is duplicated)", async t => {
+    const db = await fresh(t);
+    await assert.rejects(() => db.exec(readSql("db/migrations/001_init.sql")), /already exists/i);
+  });
+});
+
+describe("demo acceptance check from the feature brief", () => {
+  it("2 users, 1 listing, 1 submission, 2 resumes across 1 student", async t => {
+    const db = await fresh(t);
+    // Two student accounts and one shared listing
+    const ana = await addStudent(db, { name: "Ana Lopez" });
+    const ben = await addStudent(db, { name: "Ben Carter" });
+    const listing = await addListing(db, { url: "https://example.com/jobs/123" });
+    // Both students track it. One submits an application and uploads two resumes.
+    const r1 = await addResume(db, ana, { label: "General v1" });
+    await addResume(db, ana, { label: "Marketing v2" });
+    await track(db, ana, listing, { status: "Applied", applied: "2026-11-01", resumeId: r1 });
+    await track(db, ben, listing, { status: "Saved" });
+
+    const d = await dashboard(db);
+    assert.equal(d.registered_users, 2, "registered users");
+    assert.equal(d.saved_listings, 1, "two students tracking one listing count once");
+    assert.equal(d.applications_submitted, 1, "only the dated application counts");
+    assert.equal(d.resumes_tracked, 2, "resume versions");
+    assert.equal(d.students_with_resume, 1, "distinct students with a resume");
+    assert.ok(d.as_of instanceof Date, "dashboard carries an as-of timestamp");
+  });
+});
+
+describe("dashboard definitions", () => {
+  it("excludes deleted, demo, staff and admin accounts and everything they own", async t => {
+    const db = await fresh(t);
+    const real = await addStudent(db, { name: "Real Student" });
+    const others = [
+      await addStudent(db, { name: "Demo", demo: true }),
+      await addStudent(db, { name: "Gone", deleted: true }),
+      await addStudent(db, { name: "Staff", role: "staff" }),
+      await addStudent(db, { name: "Admin", role: "admin" })
+    ];
+    const listingReal = await addListing(db);
+    await addResume(db, real);
+    await track(db, real, listingReal, { status: "Applied", applied: "2026-11-02" });
+    for (const [i, id] of others.entries()) {
+      const l = await addListing(db, { title: "Other " + i });
+      await addResume(db, id);
+      await track(db, id, l, { status: "Applied", applied: "2026-11-02" });
+    }
+    const d = await dashboard(db);
+    assert.deepEqual(
+      [d.registered_users, d.resumes_tracked, d.students_with_resume, d.applications_submitted, d.saved_listings],
+      [1, 1, 1, 1, 1]);
+  });
+
+  it("counts every status that has a date applied, but not Saved records without one", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db);
+    for (const [i, st] of ["Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"].entries())
+      await track(db, s, await addListing(db, { title: "Job " + i }), { status: st, applied: "2026-10-1" + i });
+    await track(db, s, await addListing(db, { title: "Just saved" }), { status: "Saved" });
+    const d = await dashboard(db);
+    assert.equal(d.applications_submitted, 5);
+    assert.equal(d.saved_listings, 6, "saved listings count every tracked listing, whatever its status");
+  });
+
+  it("ignores removed resumes and removed applications", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db);
+    await addResume(db, s);
+    await addResume(db, s, { deleted: true });
+    await track(db, s, await addListing(db, { title: "Kept" }), { status: "Applied", applied: "2026-11-01" });
+    await track(db, s, await addListing(db, { title: "Removed" }), { status: "Applied", applied: "2026-11-01", deleted: true });
+    const d = await dashboard(db);
+    assert.deepEqual([d.resumes_tracked, d.applications_submitted, d.saved_listings], [1, 1, 1]);
+  });
+
+  it("a student with three resume versions contributes three", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db);
+    for (let i = 0; i < 3; i++) await addResume(db, s, { label: "v" + i });
+    const d = await dashboard(db);
+    assert.deepEqual([d.resumes_tracked, d.students_with_resume], [3, 1]);
+  });
+
+  it("an empty database returns zeros, not nulls", async t => {
+    const db = await fresh(t);
+    const d = await dashboard(db);
+    assert.deepEqual([d.registered_users, d.resumes_tracked, d.students_with_resume, d.applications_submitted, d.saved_listings], [0, 0, 0, 0, 0]);
+  });
+});
+
+describe("student privacy", () => {
+  it("two students share a listing without seeing each other's notes or resumes", async t => {
+    const db = await fresh(t);
+    const ana = await addStudent(db, { name: "Ana" });
+    const ben = await addStudent(db, { name: "Ben" });
+    const listing = await addListing(db, { url: "https://example.com/jobs/9" });
+    const anaResume = await addResume(db, ana, { label: "Ana secret resume" });
+    await track(db, ana, listing, { status: "Applied", applied: "2026-11-01", notes: "ANA PRIVATE NOTE", resumeId: anaResume });
+    await track(db, ben, listing, { status: "Saved", notes: "BEN PRIVATE NOTE" });
+
+    const mine = await db.query(readSql("db/queries/my-applications.sql"), [ana]);
+    assert.equal(mine.rows.length, 1);
+    assert.equal(mine.rows[0].notes, "ANA PRIVATE NOTE");
+    assert.ok(!JSON.stringify(mine.rows).includes("BEN PRIVATE NOTE"), "Ben's note must not appear for Ana");
+    const his = await db.query(readSql("db/queries/my-applications.sql"), [ben]);
+    assert.ok(!JSON.stringify(his.rows).includes("ANA PRIVATE NOTE"));
+    assert.equal(mine.rows[0].listing_id, his.rows[0].listing_id, "same listing is shared");
+
+    const cols = await db.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'listings'`);
+    assert.ok(!cols.rows.some(c => /note|resume|student/.test(c.column_name) && c.column_name !== "created_by"), "listings hold nothing private");
+  });
+
+  it("a student cannot attach someone else's resume to their application", async t => {
+    const db = await fresh(t);
+    const ana = await addStudent(db, { name: "Ana" });
+    const ben = await addStudent(db, { name: "Ben" });
+    const anaResume = await addResume(db, ana);
+    const listing = await addListing(db);
+    await assert.rejects(() => track(db, ben, listing, { resumeId: anaResume }), VIOLATION);
+  });
+
+  it("my-activity totals only count the signed-in student", async t => {
+    const db = await fresh(t);
+    const ana = await addStudent(db, { name: "Ana" });
+    const ben = await addStudent(db, { name: "Ben" });
+    await addResume(db, ana); await addResume(db, ana);
+    await track(db, ana, await addListing(db, { title: "A1" }), { status: "Applied", applied: "2026-11-01" });
+    await track(db, ana, await addListing(db, { title: "A2" }));
+    await track(db, ben, await addListing(db, { title: "B1" }), { status: "Applied", applied: "2026-11-01" });
+    const r = await db.query(readSql("db/queries/my-activity.sql"), [ana]);
+    const row = Object.fromEntries(Object.entries(r.rows[0]).map(([k, v]) => [k, Number(v)]));
+    assert.deepEqual(row, { saved_opportunities: 2, submitted_applications: 1, current_resume_versions: 2 });
+  });
+});
+
+describe("data rules the database enforces", () => {
+  it("rejects a status that is not in the list", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db), l = await addListing(db);
+    await assert.rejects(() => track(db, s, l, { status: "Interview" }), VIOLATION);
+  });
+
+  it("accepts all six statuses from the brief", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db);
+    for (const [i, st] of ["Saved", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"].entries())
+      await track(db, s, await addListing(db, { title: "J" + i }), { status: st });
+  });
+
+  it("tracks a listing once per student, but allows it again after removal", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db), l = await addListing(db);
+    const first = await track(db, s, l);
+    await assert.rejects(() => track(db, s, l), VIOLATION);
+    await db.query("UPDATE applications SET deleted_at = now() WHERE id = $1", [first]);
+    await track(db, s, l);   // allowed again
+  });
+
+  it("reuses one listing for the same posting URL (any letter case) but not for manual entries", async t => {
+    const db = await fresh(t);
+    await addListing(db, { url: "https://example.com/jobs/1" });
+    await assert.rejects(() => addListing(db, { url: "HTTPS://EXAMPLE.COM/JOBS/1" }), VIOLATION);
+    await addListing(db); await addListing(db);   // manual entries: no link needed, duplicates allowed
+  });
+
+  it("requires a job title and an employer, and a real web address when a URL is given", async t => {
+    const db = await fresh(t);
+    await assert.rejects(() => db.query("INSERT INTO listings (title, employer) VALUES ('', 'Acme')"), VIOLATION);
+    await assert.rejects(() => db.query("INSERT INTO listings (title, employer) VALUES ('Intern', '  ')"), VIOLATION);
+    await assert.rejects(() => db.query("INSERT INTO listings (title, employer, posting_url) VALUES ('Intern', 'Acme', 'javascript:alert(1)')"), VIOLATION);
+  });
+
+  it("keeps resume storage keys unique", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db);
+    await db.query("INSERT INTO resumes (student_id, label, original_filename, storage_key) VALUES ($1,'a','a.pdf','k1')", [s]);
+    await assert.rejects(() => db.query("INSERT INTO resumes (student_id, label, original_filename, storage_key) VALUES ($1,'b','b.pdf','k1')", [s]), VIOLATION);
+  });
+
+  it("requires a sign-in method and keeps emails and Microsoft identities unique", async t => {
+    const db = await fresh(t);
+    await assert.rejects(() => db.query("INSERT INTO students (display_name, email) VALUES ('No Login', 'a@school.edu')"), VIOLATION);
+    await assert.rejects(() => db.query("INSERT INTO students (display_name, email, auth_provider) VALUES ('MS', 'b@school.edu', 'microsoft')"), VIOLATION);
+    await db.query("INSERT INTO students (display_name, email, auth_provider, provider_subject) VALUES ('MS One', 'c@school.edu', 'microsoft', 'oid-1')");
+    await assert.rejects(() => db.query("INSERT INTO students (display_name, email, auth_provider, provider_subject) VALUES ('MS Two', 'd@school.edu', 'microsoft', 'oid-1')"), VIOLATION);
+    await assert.rejects(() => db.query("INSERT INTO students (display_name, email, auth_provider, password_hash) VALUES ('Dup', 'C@School.edu', 'local', 'x')"), VIOLATION);
+  });
+
+  it("stamps account creation and listing creation dates automatically", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db), l = await addListing(db);
+    const r = await db.query("SELECT (SELECT created_at FROM students WHERE id=$1) AS s, (SELECT created_at FROM listings WHERE id=$2) AS l", [s, l]);
+    assert.ok(r.rows[0].s instanceof Date && r.rows[0].l instanceof Date);
+  });
+
+  it("updates updated_at when an application changes", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db), l = await addListing(db);
+    const id = await track(db, s, l);
+    await db.query("UPDATE applications SET updated_at = '2000-01-01' WHERE id = $1", [id]);   // trigger resets this to now()
+    await db.query("UPDATE applications SET status = 'Applied', date_applied = '2026-11-01' WHERE id = $1", [id]);
+    const r = await db.query("SELECT updated_at FROM applications WHERE id = $1", [id]);
+    assert.ok(new Date(r.rows[0].updated_at).getFullYear() >= 2026);
+  });
+
+  it("deleting a student removes their applications and resumes without errors", async t => {
+    const db = await fresh(t);
+    const s = await addStudent(db), l = await addListing(db);
+    const resume = await addResume(db, s);
+    await track(db, s, l, { status: "Applied", applied: "2026-11-01", resumeId: resume });
+    await db.query("DELETE FROM students WHERE id = $1", [s]);
+    for (const table of ["applications", "resumes"])
+      assert.equal(Number((await db.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n), 0);
+    assert.equal(Number((await db.query("SELECT count(*) AS n FROM listings")).rows[0].n), 1, "the shared listing stays");
+  });
+});
