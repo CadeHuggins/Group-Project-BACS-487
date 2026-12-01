@@ -1,0 +1,72 @@
+"use strict";
+
+const SECTIONS = ["summary", "edu", "exp", "skills"];
+const MAX_TEXT = 4000;
+const MAX_JOB = 200;
+
+const SYSTEM_PROMPT =
+  "You are a friendly resume coach for college students applying to internships and entry-level jobs. " +
+  "Review the resume section you are given. Give 3 to 5 short, specific tips and one improved rewrite " +
+  "of the section. Use strong action verbs and keep it concise. NEVER invent experience, numbers, " +
+  "employers or skills the student did not provide; if a number would help, tell the student to add a real one. " +
+  'Reply with ONLY JSON in this shape: {"tips":["..."],"suggestion":"..."}';
+
+function parseModelReply(raw) {
+  let text = String(raw || "").trim();
+  text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");   // remove accidental code fences
+  const data = JSON.parse(text);
+  const tips = Array.isArray(data.tips) ? data.tips.filter(t => typeof t === "string").slice(0, 6) : [];
+  const suggestion = typeof data.suggestion === "string" && data.suggestion.trim() ? data.suggestion : null;
+  if (!tips.length && !suggestion) throw new Error("empty reply");
+  return { tips, suggestion };
+}
+
+function createHandler({ fetchImpl = (...args) => fetch(...args), env = process.env } = {}) {
+  return async function resumeHelper(req, res) {
+    const { section, text, targetJob } = req.body || {};
+    if (!SECTIONS.includes(section)) return res.status(400).json({ error: "Unknown resume section." });
+    if (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT)
+      return res.status(400).json({ error: "Text is required and must be under " + MAX_TEXT + " characters." });
+    if (targetJob != null && (typeof targetJob !== "string" || targetJob.length > MAX_JOB))
+      return res.status(400).json({ error: "Target job must be under " + MAX_JOB + " characters." });
+
+    const apiKey = env.ANTHROPIC_API_KEY;
+    if (!apiKey) return res.status(503).json({ error: "The AI helper is not configured." });
+
+    let upstream;
+    try {
+      upstream = await fetchImpl("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({
+          model: env.ANTHROPIC_MODEL || "claude-sonnet-5-5",
+          max_tokens: 800,
+          system: SYSTEM_PROMPT,
+          messages: [{ role: "user", content: "Section: " + section + "\nTarget job: " + (targetJob || "not given") + "\n\nText:\n" + text }]
+        })
+      });
+    } catch (err) {
+      return res.status(502).json({ error: "Could not reach the AI service." });
+    }
+    if (!upstream.ok) return res.status(502).json({ error: "The AI service returned an error." });
+
+    try {
+      const body = await upstream.json();
+      return res.json(parseModelReply(body.content && body.content[0] && body.content[0].text));
+    } catch (err) {
+      return res.status(502).json({ error: "Could not read the AI response." });
+    }
+  };
+}
+
+function createResumeHelperRouter({ requireLogin, handler = createHandler() } = {}) {
+  if (typeof requireLogin !== "function")
+    throw new Error("createResumeHelperRouter needs a requireLogin middleware so the route is never public.");
+  const express = require("express");
+  const router = express.Router();
+  router.use(express.json({ limit: "20kb" }));
+  router.post("/", requireLogin, handler);
+  return router;
+}
+
+module.exports = { createHandler, createResumeHelperRouter, parseModelReply, SECTIONS };
