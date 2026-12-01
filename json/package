@@ -1,0 +1,22 @@
+{
+  "name": "group-project-bacs-487-frontend",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Application Tracker frontend, database schema and tests",
+  "scripts": {
+    "test": "node --test tests/static.test.mjs tests/db.test.mjs tests/express-route.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs",
+    "test:all": "node --test tests/static.test.mjs tests/db.test.mjs tests/express-route.test.mjs tests/browser.test.mjs",
+    "db:migrate": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f db/migrations/001_init.sql"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "eslint": "^10.15.0",
+    "globals": "^17.14.0",
+    "pg": "^8.23.1",
+    "playwright": "1.56.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
