@@ -151,24 +151,53 @@
         .delete-button:hover {
         opacity: 0.85;
         }
+        header nav {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        header nav a {
+            margin-left: 0;
+            font-size: 14px;
+        }
+
+        @media (max-width: 1100px) {
+            header nav {
+                order: 3;
+                width: 100%;
+                padding-top: 12px;
+            }
+        }
     </style>
     <script src="https://accounts.google.com/gsi/client"
         async defer></script>
   </head>
   <body>
-    <header>
-        <h1>Application <span>Tracker</span></h1>
+        <header>
+            <h1>Application <span>Tracker</span></h1>
 
-        <div id="user-bar" style="display: none;">
-            <span>
-            Signed in as <strong id="user-name"></strong>
-            </span>
+            <nav>
+                <a href="/" class="active">Dashboard</a>
+                <a href="/frontend/pages/resume.html">Resume Editor</a>
+                <a href="/frontend/pages/schedule.html">Schedule</a>
+                <a href="/frontend/pages/to-do.html">To-Do</a>
+                <a href="/frontend/pages/profile.html">Profile</a>
+                <a href="/frontend/pages/account.html">Account</a>
+                <a href="/frontend/pages/settings.html">Settings</a>
+            </nav>
 
-            <button id="logout-button" type="button">
-            Logout
-            </button>
-        </div>
-    </header>
+            <div id="user-bar" style="display: none;">
+                <span>
+                    Signed in as <strong id="user-name"></strong>
+                </span>
+
+                <button id="logout-button" type="button">
+                    Logout
+                </button>
+            </div>
+        </header>
     <main>
       <div id="login-screen" class="box">
         <h2>Welcome to Application Tracker</h2>

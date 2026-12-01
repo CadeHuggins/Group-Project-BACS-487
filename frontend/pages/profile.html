@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Profile | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="/frontend/css/style.css">
 </head>
 <body>
  
@@ -24,7 +24,7 @@
     <h3>About you</h3>
     <div class="row">
       <div><label for="name">Full name</label><input id="name" type="text" autocomplete="name" required></div>
-      <div><label for="email">Email</label><input id="email" type="email" autocomplete="email" placeholder="you@school.edu"></div>
+      <div><label for="email">Email</label><input id="email" type="email" autocomplete="email" readonly></div>
     </div>
     <div class="row">
       <div><label for="phone">Phone (optional)</label><input id="phone" type="tel" autocomplete="tel"></div>
@@ -38,7 +38,7 @@
     </div>
     <div class="row">
       <div><label for="year">Year in school</label>
-        <select id="year"><option>Freshman</option><option>Sophomore</option><option>Junior</option><option>Senior</option><option>Graduate</option></select></div>
+        <select id="year"><option value="">Select year</option><option>Freshman</option><option>Sophomore</option><option>Junior</option><option>Senior</option><option>Graduate</option></select></div>
       <div><label for="grad">Expected graduation</label><input id="grad" type="month"></div>
     </div>
  
@@ -54,34 +54,123 @@
   </form>
 </main>
  
-<script src="app.js"></script>
+<script src="/frontend/js/app.js"></script>
 <script>
   renderHeader("profile");
-  const FIELDS = ["name", "email", "phone", "username", "school", "major", "year", "grad", "site", "bio"];
-  const saved = Store.get("user", {});
-  FIELDS.forEach(f => { if (saved[f]) $(f).value = saved[f]; });
- 
-  function showSummary() {
-    const u = Store.get("user", {});
-    $("avatar").textContent = ((u.name || "S").trim().charAt(0) || "S").toUpperCase();
-    $("p-title").textContent = u.name || "Student";
-    $("p-sub").textContent = [u.year, u.major, u.email].filter(Boolean).join(", ");
+
+  const FIELDS = [
+    "name", "email", "phone", "username",
+    "school", "major", "year", "grad", "site", "bio"
+  ];
+
+  const form = document.getElementById("profile-form");
+  const saveButton = form.querySelector('button[type="submit"]');
+
+  function showMessage(message, isError = false) {
+    const element = document.getElementById("error");
+
+    element.textContent = message;
+    element.classList.remove("hidden");
+    element.style.color = isError ? "#b42318" : "#15803d";
   }
- 
-  $("profile-form").addEventListener("submit", e => {
-    e.preventDefault();
-    const err = $("error");
-    if (!$("name").value.trim()) { err.textContent = "Please enter your name."; err.classList.remove("hidden"); return; }
-    err.classList.add("hidden");
-    const data = {};
-    FIELDS.forEach(f => data[f] = $(f).value.trim());
-    Store.set("user", { ...Store.get("user", {}), ...data });
-    showSummary();
-    refreshBell();
-    toast("Profile saved");
+
+  function showSummary(profile) {
+    document.getElementById("avatar").textContent =
+      (profile.name || "S").trim().charAt(0).toUpperCase();
+
+    document.getElementById("p-title").textContent =
+      profile.name || "Student";
+
+    document.getElementById("p-sub").textContent =
+      [profile.year, profile.major, profile.email]
+        .filter(Boolean)
+        .join(", ");
+  }
+
+  function fillProfile(profile) {
+    FIELDS.forEach(field => {
+      document.getElementById(field).value =
+        profile[field] ?? "";
+    });
+
+    showSummary(profile);
+  }
+
+  async function loadProfile() {
+    saveButton.disabled = true;
+
+    try {
+      const response = await fetch("/api/profile", {
+        credentials: "same-origin"
+      });
+
+      if (response.status === 401) {
+        window.location.replace("/frontend/pages/login.html");
+        return;
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to load profile");
+      }
+
+      fillProfile(data.profile);
+      saveButton.disabled = false;
+
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const profile = {};
+
+    FIELDS.forEach(field => {
+      if (field !== "email") {
+        profile[field] =
+          document.getElementById(field).value.trim();
+      }
+    });
+
+    saveButton.disabled = true;
+    showMessage("Saving profile...");
+
+    try {
+      const response = await fetch("/api/profile", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(profile)
+      });
+
+      if (response.status === 401) {
+        window.location.replace("/frontend/pages/login.html");
+        return;
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to save profile");
+      }
+
+      fillProfile(data.profile);
+      showMessage("Profile saved successfully!");
+
+    } catch (error) {
+      showMessage(error.message, true);
+
+    } finally {
+      saveButton.disabled = false;
+    }
   });
- 
-  showSummary();
+
+  loadProfile();
 </script>
 </body>
 </html>

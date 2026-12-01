@@ -375,6 +375,726 @@ function requireLogin(req, res, next) {
   next();
 }
 
+app.get("/api/profile", requireLogin, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT id, name, email, phone, username,
+                    school, major, year, grad, site, bio
+             FROM students
+             WHERE id = $1`,
+            [req.session.studentId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                error: "Student not found"
+            });
+        }
+
+        res.set("Cache-Control", "no-store");
+
+        res.json({
+            profile: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Get profile error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to retrieve profile"
+        });
+    }
+});
+
+app.put("/api/profile", requireLogin, async (req, res) => {
+    try {
+        const fields = {
+            name: 100,
+            phone: 30,
+            username: 50,
+            school: 150,
+            major: 150,
+            year: 30,
+            grad: 7,
+            site: 500,
+            bio: 2000
+        };
+
+        const profile = {};
+
+        for (const [field, maxLength] of Object.entries(fields)) {
+            const value = req.body?.[field];
+
+            if (typeof value !== "string") {
+                return res.status(400).json({
+                    error: `Invalid or missing ${field}`
+                });
+            }
+
+            profile[field] = value.trim();
+
+            if (profile[field].length > maxLength) {
+                return res.status(400).json({
+                    error: `${field} must be ${maxLength} characters or fewer`
+                });
+            }
+        }
+
+        if (!profile.name) {
+            return res.status(400).json({
+                error: "Full name is required"
+            });
+        }
+
+        const allowedYears = [
+            "",
+            "Freshman",
+            "Sophomore",
+            "Junior",
+            "Senior",
+            "Graduate"
+        ];
+
+        if (!allowedYears.includes(profile.year)) {
+            return res.status(400).json({
+                error: "Invalid academic year"
+            });
+        }
+
+        if (
+            profile.grad &&
+            !/^\d{4}-(0[1-9]|1[0-2])$/.test(profile.grad)
+        ) {
+            return res.status(400).json({
+                error: "Graduation must use YYYY-MM format"
+            });
+        }
+
+        if (profile.site) {
+            try {
+                const url = new URL(profile.site);
+
+                if (!["http:", "https:"].includes(url.protocol)) {
+                    throw new Error("Invalid protocol");
+                }
+            } catch {
+                return res.status(400).json({
+                    error: "Please enter a valid website URL"
+                });
+            }
+        }
+
+        const result = await pool.query(
+            `UPDATE students
+             SET name = $1,
+                 phone = $2,
+                 username = $3,
+                 school = $4,
+                 major = $5,
+                 year = $6,
+                 grad = $7,
+                 site = $8,
+                 bio = $9
+             WHERE id = $10
+             RETURNING id, name, email, phone, username,
+                       school, major, year, grad, site, bio`,
+            [
+                profile.name,
+                profile.phone || null,
+                profile.username || null,
+                profile.school || null,
+                profile.major || null,
+                profile.year || null,
+                profile.grad || null,
+                profile.site || null,
+                profile.bio || null,
+                req.session.studentId
+            ]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                error: "Student not found"
+            });
+        }
+
+        res.set("Cache-Control", "no-store");
+
+        res.json({
+            message: "Profile updated successfully",
+            profile: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Update profile error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to update profile"
+        });
+    }
+});
+
+app.get("/api/job-types", requireLogin, async (req, res) => {
+    try {
+        const result = await pool.query(
+            "SELECT job_types FROM students WHERE id = $1",
+            [req.session.studentId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                error: "Student not found"
+            });
+        }
+
+        res.set("Cache-Control", "no-store");
+
+        res.json({
+            jobTypes: result.rows[0].job_types
+        });
+
+    } catch (error) {
+        console.error("Get job types error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to retrieve job types"
+        });
+    }
+});
+
+app.put("/api/job-types", requireLogin, async (req, res) => {
+    try {
+        const { jobTypes } = req.body || {};
+
+        const allowedTypes = [
+            "Internship",
+            "Part-time",
+            "Full-time (entry level)",
+            "Co-op",
+            "Research",
+            "Remote"
+        ];
+
+        if (
+            !Array.isArray(jobTypes) ||
+            jobTypes.length > allowedTypes.length ||
+            !jobTypes.every(type => allowedTypes.includes(type))
+        ) {
+            return res.status(400).json({
+                error: "Invalid job types"
+            });
+        }
+
+        const uniqueTypes = [...new Set(jobTypes)];
+
+        const result = await pool.query(
+            `UPDATE students
+             SET job_types = $1
+             WHERE id = $2
+             RETURNING job_types`,
+            [uniqueTypes, req.session.studentId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                error: "Student not found"
+            });
+        }
+
+        res.json({
+            message: "Job types saved successfully",
+            jobTypes: result.rows[0].job_types
+        });
+
+    } catch (error) {
+        console.error("Update job types error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to save job types"
+        });
+    }
+});
+
+app.get("/api/settings", requireLogin, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT popup, followup, deadline, events,
+                    remind, weekly,
+                    follow_days AS "followDays",
+                    deadline_days AS "deadlineDays"
+             FROM student_settings
+             WHERE student_id = $1`,
+            [req.session.studentId]
+        );
+
+        const defaults = {
+            popup: true,
+            followup: true,
+            deadline: true,
+            events: true,
+            remind: false,
+            weekly: false,
+            followDays: 7,
+            deadlineDays: 7
+        };
+
+        res.set("Cache-Control", "no-store");
+
+        res.json({
+            settings: result.rows[0] || defaults
+        });
+
+    } catch (error) {
+        console.error("Get settings error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to retrieve settings"
+        });
+    }
+});
+
+app.put("/api/settings", requireLogin, async (req, res) => {
+    try {
+        const {
+            popup,
+            followup,
+            deadline,
+            events,
+            remind,
+            weekly,
+            followDays,
+            deadlineDays
+        } = req.body || {};
+
+        const preferences = [
+            popup,
+            followup,
+            deadline,
+            events,
+            remind,
+            weekly
+        ];
+
+        if (!preferences.every(value => typeof value === "boolean")) {
+            return res.status(400).json({
+                error: "Invalid reminder preferences"
+            });
+        }
+
+        if (
+            !Number.isInteger(followDays) ||
+            !Number.isInteger(deadlineDays) ||
+            followDays < 1 || followDays > 30 ||
+            deadlineDays < 1 || deadlineDays > 30
+        ) {
+            return res.status(400).json({
+                error: "Days must be integers between 1 and 30"
+            });
+        }
+
+        const result = await pool.query(
+            `INSERT INTO student_settings (
+                student_id,
+                popup,
+                followup,
+                deadline,
+                events,
+                remind,
+                weekly,
+                follow_days,
+                deadline_days
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+
+            ON CONFLICT (student_id)
+            DO UPDATE SET
+                popup = EXCLUDED.popup,
+                followup = EXCLUDED.followup,
+                deadline = EXCLUDED.deadline,
+                events = EXCLUDED.events,
+                remind = EXCLUDED.remind,
+                weekly = EXCLUDED.weekly,
+                follow_days = EXCLUDED.follow_days,
+                deadline_days = EXCLUDED.deadline_days
+
+            RETURNING popup, followup, deadline, events,
+                      remind, weekly,
+                      follow_days AS "followDays",
+                      deadline_days AS "deadlineDays"`,
+            [
+                req.session.studentId,
+                popup,
+                followup,
+                deadline,
+                events,
+                remind,
+                weekly,
+                followDays,
+                deadlineDays
+            ]
+        );
+
+        res.json({
+            message: "Settings saved successfully",
+            settings: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Save settings error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to save settings"
+        });
+    }
+});
+
+const passwordChangeLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: {
+        error: "Too many password change attempts. Try again in 15 minutes."
+    }
+});
+
+app.put(
+    "/api/auth/change-password",
+    requireLogin,
+    passwordChangeLimiter,
+    async (req, res) => {
+        try {
+            const { currentPassword, newPassword } = req.body || {};
+
+            if (
+                typeof currentPassword !== "string" ||
+                typeof newPassword !== "string" ||
+                !currentPassword ||
+                currentPassword.length > 128
+            ) {
+                return res.status(400).json({
+                    error: "Invalid password"
+                });
+            }
+
+            if (
+                newPassword.length < 12 ||
+                newPassword.length > 128
+            ) {
+                return res.status(400).json({
+                    error: "New password must be between 12 and 128 characters"
+                });
+            }
+
+            if (currentPassword === newPassword) {
+                return res.status(400).json({
+                    error: "New password must be different from your current password"
+                });
+            }
+
+            const result = await pool.query(
+                "SELECT password_hash FROM students WHERE id = $1",
+                [req.session.studentId]
+            );
+
+            const student = result.rows[0];
+
+            if (!student) {
+                return res.status(404).json({
+                    error: "Student not found"
+                });
+            }
+
+            if (!student.password_hash) {
+                return res.status(400).json({
+                    error: "This account uses external sign-in. Manage your password through your sign-in provider."
+                });
+            }
+
+            const validPassword = await argon2.verify(
+                student.password_hash,
+                currentPassword
+            );
+
+            if (!validPassword) {
+                return res.status(403).json({
+                    error: "Current password is incorrect"
+                });
+            }
+
+            const newHash = await argon2.hash(newPassword, {
+                type: argon2.argon2id
+            });
+
+            const updated = await pool.query(
+                `UPDATE students
+                 SET password_hash = $1
+                 WHERE id = $2 AND password_hash = $3`,
+                [
+                    newHash,
+                    req.session.studentId,
+                    student.password_hash
+                ]
+            );
+
+            if (updated.rowCount !== 1) {
+                return res.status(409).json({
+                    error: "Password has changed. Please try again."
+                });
+            }
+
+            res.json({
+                message: "Password changed successfully"
+            });
+
+        } catch (error) {
+            console.error("Password change error:", error.message);
+
+            res.status(500).json({
+                error: "Failed to change password"
+            });
+        }
+    }
+);
+
+/* ----- Calendar Events ----- */
+
+app.get("/api/events", requireLogin, async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT id, title, type,
+                    TO_CHAR(event_date, 'YYYY-MM-DD') AS date,
+                    TO_CHAR(event_time, 'HH24:MI') AS time,
+                    created_at
+             FROM events
+             WHERE student_id = $1
+             ORDER BY event_date, event_time`,
+            [req.session.studentId]
+        );
+
+        res.set("Cache-Control", "no-store");
+
+        res.json({
+            events: result.rows
+        });
+
+    } catch (error) {
+        console.error("Get events error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to retrieve events"
+        });
+    }
+});
+
+/* ----- Event validation ----- */
+
+function validateEvent(body) {
+    const { title, type, date, time } = body || {};
+
+    const allowedTypes = [
+        "Interview",
+        "Deadline",
+        "Follow-up",
+        "Career Fair",
+        "Other"
+    ];
+
+    if (
+        typeof title !== "string" ||
+        !title.trim() ||
+        title.trim().length > 200
+    ) {
+        return "Event title must be between 1 and 200 characters";
+    }
+
+    if (!allowedTypes.includes(type)) {
+        return "Invalid event type";
+    }
+
+    if (
+        typeof date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ) {
+        return "Invalid event date";
+    }
+
+    const parsedDate = new Date(date + "T00:00:00Z");
+
+    if (
+        date.startsWith("0000-") ||
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== date
+    ) {
+        return "Invalid event date";
+    }
+
+    if (
+        time !== undefined &&
+        time !== null &&
+        time !== "" &&
+        (
+            typeof time !== "string" ||
+            !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+        )
+    ) {
+        return "Invalid event time";
+    }
+
+    return null;
+}
+
+/* ----- Edit event ----- */
+
+app.put("/api/events/:id", requireLogin, async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^[1-9]\d{0,18}$/.test(id) ||
+            BigInt(id) > 9223372036854775807n) {
+            return res.status(400).json({
+                error: "Invalid event ID"
+            });
+        }
+
+        const validationError = validateEvent(req.body);
+
+        if (validationError) {
+            return res.status(400).json({
+                error: validationError
+            });
+        }
+
+        const { title, type, date, time } = req.body;
+
+        const result = await pool.query(
+            `UPDATE events
+             SET title = $1,
+                 type = $2,
+                 event_date = $3,
+                 event_time = $4
+             WHERE id = $5 AND student_id = $6
+             RETURNING id, title, type,
+                 TO_CHAR(event_date, 'YYYY-MM-DD') AS date,
+                 TO_CHAR(event_time, 'HH24:MI') AS time,
+                 created_at`,
+            [
+                title.trim(),
+                type,
+                date,
+                time || null,
+                id,
+                req.session.studentId
+            ]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                error: "Event not found"
+            });
+        }
+
+        res.json({
+            message: "Event updated successfully",
+            event: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Edit event error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to update event"
+        });
+    }
+});
+
+/* ----- Delete event ----- */
+
+app.delete("/api/events/:id", requireLogin, async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^[1-9]\d{0,18}$/.test(id) ||
+            BigInt(id) > 9223372036854775807n) {
+            return res.status(400).json({
+                error: "Invalid event ID"
+            });
+        }
+
+        const result = await pool.query(
+            `DELETE FROM events
+             WHERE id = $1 AND student_id = $2
+             RETURNING id`,
+            [id, req.session.studentId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                error: "Event not found"
+            });
+        }
+
+        res.json({
+            message: "Event deleted successfully"
+        });
+
+    } catch (error) {
+        console.error("Delete event error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to delete event"
+        });
+    }
+});
+
+/* ----- Add event ----- */
+
+app.post("/api/events", requireLogin, async (req, res) => {
+    try {
+        const validationError = validateEvent(req.body);
+
+        if (validationError) {
+            return res.status(400).json({
+                error: validationError
+            });
+        }
+
+        const { title, type, date, time } = req.body;
+
+        const result = await pool.query(
+            `INSERT INTO events (
+                student_id,
+                title,
+                type,
+                event_date,
+                event_time
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING id, title, type,
+                TO_CHAR(event_date, 'YYYY-MM-DD') AS date,
+                TO_CHAR(event_time, 'HH24:MI') AS time,
+                created_at`,
+            [
+                req.session.studentId,
+                title.trim(),
+                type,
+                date,
+                time || null
+            ]
+        );
+
+        res.status(201).json({
+            message: "Event added successfully",
+            event: result.rows[0]
+        });
+
+    } catch (error) {
+        console.error("Add event error:", error.message);
+
+        res.status(500).json({
+            error: "Failed to add event"
+        });
+    }
+});
+
 app.post("/api/applications", requireLogin, async (req, res) => {
   try {
     const { company, position, status, deadline } = req.body || {};

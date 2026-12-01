@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Account Page | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="/frontend/css/style.css">
 </head>
 <body>
  
@@ -49,47 +49,234 @@
   </div>
 </main>
  
-<script src="app.js"></script>
+<script src="/frontend/js/app.js"></script>
 <script>
   renderHeader("account");
- 
-  /* ----- Profile and settings summaries ----- */
-  const user = Store.get("user", {});
-  $("avatar").textContent = ((user.name || "S").trim().charAt(0) || "S").toUpperCase();
-  $("a-name").textContent = user.name || "Student";
-  $("a-email").textContent = user.email || "No email added yet";
-  const row = (k, v) => `<li><span>${k}</span><span>${esc(v || "Not added")}</span></li>`;
-  $("profile-sum").innerHTML = row("School", user.school) + row("Major", user.major) + row("Year", user.year);
- 
-  const s = getSettings();
-  const onoff = v => v ? "On" : "Off";
-  $("settings-sum").innerHTML =
-    row("Login pop-up", onoff(s.popup)) + row("Follow-up reminders", s.followup ? "On, after " + s.followDays + " days" : "Off") +
-    row("Deadline reminders", s.deadline ? "On, " + s.deadlineDays + " days before" : "Off") + row("Event reminders", onoff(s.events));
- 
-  /* ----- Job Types ----- */
-  const TYPES = ["Internship", "Part-time", "Full-time (entry level)", "Co-op", "Research", "Remote"];
-  let chosen = Store.get("jobTypes", []);
-  $("types").innerHTML = TYPES.map(t => `<label class="check"><input type="checkbox" value="${t}" ${chosen.includes(t) ? "checked" : ""}> ${t}</label>`).join("");
-  $("types").addEventListener("change", () => {
-    chosen = [...$("types").querySelectorAll("input:checked")].map(i => i.value);
-    Store.set("jobTypes", chosen);
-    toast("Job types saved");
-  });
- 
-  /* ----- Stats on applied jobs ----- */
-  const jobs = Store.get("jobs", []);
-  if (!jobs.length) $("stats-sub").textContent = "No jobs linked yet. Add one from the Home page to see your stats.";
-  $("bars").innerHTML = STATUSES.map(st => {
-    const n = jobs.filter(j => j.status === st).length;
-    const pct = jobs.length ? Math.round((n / jobs.length) * 100) : 0;
-    return `<div class="bar-row"><span>${st}</span><div class="bar"><i class="${st === "Offer" ? "gold" : ""}" style="width:${pct}%"></i></div><b>${n}</b></div>`;
-  }).join("");
-  const applied = jobs.filter(j => j.status !== "Potential");
-  if (applied.length) {
-    const good = applied.filter(j => j.status === "Interview" || j.status === "Offer").length;
-    $("rate").textContent = "Response rate: " + Math.round((good / applied.length) * 100) + "% of applications reached an interview or offer";
+
+  const row = (k, v) =>
+    `<li><span>${esc(k)}</span><span>${esc(v || "Not added")}</span></li>`;
+
+  async function fetchAccountData(url) {
+    const response = await fetch(url, {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+
+    if (response.status === 401) {
+      window.location.replace("/frontend/pages/login.html");
+      throw new Error("Not logged in");
+    }
+
+    if (!response.ok) {
+      throw new Error("Failed to retrieve account data");
+    }
+
+    return response.json();
   }
+
+  /* ----- Profile summary ----- */
+
+  async function loadProfileSummary() {
+    try {
+      const data = await fetchAccountData("/api/profile");
+      const user = data.profile;
+
+      $("avatar").textContent =
+        ((user.name || "S").trim().charAt(0) || "S").toUpperCase();
+
+      $("a-name").textContent = user.name || "Student";
+      $("a-email").textContent = user.email || "No email added";
+
+      $("profile-sum").innerHTML =
+        row("School", user.school) +
+        row("Major", user.major) +
+        row("Year", user.year);
+
+    } catch (error) {
+      $("profile-sum").textContent =
+        "Unable to load profile information.";
+      console.error(error);
+    }
+  }
+
+/* ----- Settings summary ----- */
+
+async function loadSettingsSummary() {
+    try {
+        const data = await fetchAccountData("/api/settings");
+        const s = data.settings;
+
+        const onoff = value => value ? "On" : "Off";
+
+        $("settings-sum").innerHTML =
+            row("Login pop-up", onoff(s.popup)) +
+            row("Follow-up reminders",
+                s.followup
+                    ? "After " + s.followDays + " days"
+                    : "Off") +
+            row("Deadline reminders",
+                s.deadline
+                    ? s.deadlineDays + " days before"
+                    : "Off") +
+            row("Event reminders", onoff(s.events)) +
+            row("Email reminder preference", onoff(s.remind)) +
+            row("Weekly summary preference", onoff(s.weekly));
+
+    } catch (error) {
+        $("settings-sum").textContent =
+            "Unable to load settings.";
+        console.error(error);
+    }
+}
+
+loadSettingsSummary();
+
+  /* ----- Job Types ----- */
+
+  const TYPES = [
+      "Internship",
+      "Part-time",
+      "Full-time (entry level)",
+      "Co-op",
+      "Research",
+      "Remote"
+  ];
+
+  let savedTypes = [];
+
+  function renderJobTypes(chosen, disabled = false) {
+      $("types").innerHTML = TYPES.map(t => `
+          <label class="check">
+              <input type="checkbox"
+                  value="${esc(t)}"
+                  ${chosen.includes(t) ? "checked" : ""}
+                  ${disabled ? "disabled" : ""}>
+              ${esc(t)}
+          </label>
+      `).join("");
+  }
+
+  // Retrieve saved job preferences
+  async function loadJobTypes() {
+      renderJobTypes([], true);
+
+      try {
+          const data = await fetchAccountData("/api/job-types");
+
+          savedTypes = data.jobTypes;
+          renderJobTypes(savedTypes);
+
+      } catch (error) {
+          toast("Unable to load job preferences");
+          console.error(error);
+      }
+  }
+
+  // Save job preferences automatically
+  $("types").addEventListener("change", async () => {
+      const chosen = [
+          ...$("types").querySelectorAll("input:checked")
+      ].map(input => input.value);
+
+      renderJobTypes(chosen, true);
+
+      try {
+          const response = await fetch("/api/job-types", {
+              method: "PUT",
+              credentials: "same-origin",
+              headers: {
+                  "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                  jobTypes: chosen
+              })
+          });
+
+          if (response.status === 401) {
+              window.location.replace(
+                  "/frontend/pages/login.html"
+              );
+              return;
+          }
+
+          const data = await response.json();
+
+          if (!response.ok) {
+              throw new Error(
+                  data.error || "Failed to save job types"
+              );
+          }
+
+          savedTypes = data.jobTypes;
+          toast("Job types saved");
+
+      } catch (error) {
+          toast(error.message);
+
+      } finally {
+          renderJobTypes(savedTypes);
+      }
+  });
+
+  loadJobTypes();
+
+  /* ----- Application statistics ----- */
+
+  async function loadApplicationStats() {
+    try {
+      const data = await fetchAccountData("/api/applications");
+      const jobs = data.applications;
+
+      const statuses = [
+        "Saved",
+        "Applied",
+        "Interview",
+        "Offer",
+        "Rejected"
+      ];
+
+      $("stats-sub").textContent = jobs.length
+        ? `Based on your ${jobs.length} tracked applications.`
+        : "No applications yet. Add one from the dashboard.";
+
+      $("bars").innerHTML = statuses.map(st => {
+        const n = jobs.filter(j => j.status === st).length;
+
+        const pct = jobs.length
+          ? Math.round((n / jobs.length) * 100)
+          : 0;
+
+        return `
+          <div class="bar-row">
+            <span>${st}</span>
+            <div class="bar">
+              <i class="${st === "Offer" ? "gold" : ""}"
+                 style="width:${pct}%"></i>
+            </div>
+            <b>${n}</b>
+          </div>`;
+      }).join("");
+
+      const applied = jobs.filter(j => j.status !== "Saved");
+
+      const successful = applied.filter(j =>
+        j.status === "Interview" || j.status === "Offer"
+      ).length;
+
+      $("rate").textContent = applied.length
+        ? "Currently at interview or offer stage: " +
+          Math.round((successful / applied.length) * 100) + "%"
+        : "No submitted applications yet.";
+
+    } catch (error) {
+      $("stats-sub").textContent =
+        "Unable to load application statistics.";
+      console.error(error);
+    }
+  }
+
+  loadProfileSummary();
+  loadApplicationStats();
 </script>
 </body>
 </html>

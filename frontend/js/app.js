@@ -15,13 +15,48 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const STATUSES = ["Potential", "Applied", "Interview", "Offer", "Rejected"];
  
 const PAGES = [
-  { key: "landing",  href: "landing.html",  label: "Home",          desc: "Your jobs and internships at a glance" },
-  { key: "todo",     href: "todo.html",     label: "To-Do List",    desc: "Follow-up emails, deadlines and your own tasks" },
-  { key: "resume",   href: "resume.html",   label: "Resume Editor", desc: "Upload, edit and improve your resumes" },
-  { key: "schedule", href: "schedule.html", label: "Scheduling",    desc: "Calendar, events and alerts" },
-  { key: "account",  href: "account.html",  label: "Account",       desc: "Job types, stats, profile and settings" },
-  { key: "profile",  href: "profile.html",  label: "Profile",       desc: "Your name, school and contact details" },
-  { key: "settings", href: "settings.html", label: "Settings",      desc: "Reminders, password and your data" }
+    {
+        key: "landing",
+        href: "/",
+        label: "Dashboard",
+        desc: "Your jobs and internships at a glance"
+    },
+    {
+        key: "todo",
+        href: "/frontend/pages/to-do.html",
+        label: "To-Do List",
+        desc: "Follow-up emails, deadlines and your own tasks"
+    },
+    {
+        key: "resume",
+        href: "/frontend/pages/resume.html",
+        label: "Resume Editor",
+        desc: "Upload, edit and improve your resumes"
+    },
+    {
+        key: "schedule",
+        href: "/frontend/pages/schedule.html",
+        label: "Scheduling",
+        desc: "Calendar, events and alerts"
+    },
+    {
+        key: "account",
+        href: "/frontend/pages/account.html",
+        label: "Account",
+        desc: "Job types, stats, profile and settings"
+    },
+    {
+        key: "profile",
+        href: "/frontend/pages/profile.html",
+        label: "Profile",
+        desc: "Your name, school and contact details"
+    },
+    {
+        key: "settings",
+        href: "/frontend/pages/settings.html",
+        label: "Settings",
+        desc: "Reminders, password and your data"
+    }
 ];
  
 /* ---------- Dates ---------- */
@@ -116,8 +151,8 @@ function notifActions(it) {
       <button type="button" class="small alt" data-act="sent" data-id="${it.id}">Mark sent</button>
       <button type="button" class="small alt" data-act="snooze" data-id="${it.id}">Snooze 3 days</button>`;
   }
-  if (it.kind === "deadline") return `<button type="button" class="small" data-act="applied" data-id="${it.id}">Mark applied</button><a class="btn small alt" href="landing.html">View</a>`;
-  if (it.kind === "event") return `<a class="btn small alt" href="schedule.html">Open calendar</a>`;
+  if (it.kind === "deadline") return `<button type="button" class="small" data-act="applied" data-id="${it.id}">Mark applied</button><a class="btn small alt" href="/">View</a>`;
+  if (it.kind === "event") return `<a class="btn small alt" href="/frontend/pages/schedule.html">Open calendar</a>`;
   if (it.kind === "task") return `<button type="button" class="small" data-act="done" data-id="${it.id}">Mark done</button>`;
   return "";
 }
@@ -178,14 +213,19 @@ function renderHeader(active) {
         <div class="dropdown right hidden" id="notif-panel">
           <h3>Reminders</h3>
           <ul class="list notif-list" id="notif-list"></ul>
-          <p style="margin:.75rem 0 0"><a href="todo.html">Open the full to-do list</a></p>
+          <p style="margin:.75rem 0 0"><a href="/frontend/pages/to-do.html">Open the full to-do list</a></p>
         </div>
       </span>
-      <a href="login.html">Log out</a>
+      <span id="header-user-name"></span>
+    <button type="button" class="navbtn" id="header-logout">
+        Log out
+    </button>
     </nav>`;
   initHeaderMenus();
-  refreshBell();
-  showReminderPopup();
+
+  $("header-logout").addEventListener("click", logout);
+
+  checkAuth();
 }
  
 function initHeaderMenus() {
@@ -205,13 +245,18 @@ function initHeaderMenus() {
 }
  
 function refreshBell() {
-  const list = getNotifications();
-  const c = $("bell-count");
-  if (c) { c.textContent = list.length > 9 ? "9+" : list.length; c.classList.toggle("hidden", !list.length); }
-  const ul = $("notif-list");
-  if (ul) ul.innerHTML = notifHtml(list.slice(0, 6));
-  const b = $("bell");
-  if (b) b.setAttribute("aria-label", list.length ? "Reminders, " + list.length + " waiting" : "Reminders");
+    const count = $("bell-count");
+    const list = $("notif-list");
+
+    if (count) {
+        count.textContent = "0";
+        count.classList.add("hidden");
+    }
+
+    if (list) {
+        list.innerHTML =
+            '<li class="none">Reminders are temporarily unavailable.</li>';
+    }
 }
  
 /* Pop-up shown once per login session when reminders are waiting */
@@ -233,7 +278,7 @@ function showReminderPopup() {
     <h3>You have ${list.length} reminder${list.length === 1 ? "" : "s"}</h3>
     <ul>${list.slice(0, 3).map(it => `<li class="${it.urgency}"><b>${esc(it.title)}</b><br><span>${esc(it.detail)}</span></li>`).join("")}</ul>
     ${list.length > 3 ? `<p class="muted" style="margin:0 0 .5rem">and ${list.length - 3} more</p>` : ""}
-    <a class="btn small" href="todo.html">Open to-do list</a>
+    <a class="btn small" href="/frontend/pages/to-do.html">Open to-do list</a>
     <button type="button" class="small alt" id="popup-close">Dismiss</button>`;
   document.body.appendChild(box);
   $("popup-close").addEventListener("click", () => box.remove());
@@ -249,4 +294,69 @@ function toast(msg) {
   t.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+let currentStudent = null;
+
+// Verify the student's backend session
+async function checkAuth() {
+    try {
+        const response = await fetch("/api/auth/me", {
+            credentials: "same-origin",
+            cache: "no-store"
+        });
+
+        if (response.status === 401) {
+            window.location.replace(
+                "/frontend/pages/login.html"
+            );
+            return null;
+        }
+
+        if (!response.ok) {
+            throw new Error("Unable to verify session");
+        }
+
+        const data = await response.json();
+
+        currentStudent = data.student;
+
+        const nameElement = $("header-user-name");
+
+        if (nameElement) {
+            nameElement.textContent =
+                currentStudent.name;
+        }
+
+        return currentStudent;
+
+    } catch (error) {
+        console.error("Authentication error:", error);
+        toast("Unable to verify your session");
+        return null;
+    }
+}
+
+// Destroy the backend session
+async function logout() {
+    try {
+        const response = await fetch("/api/auth/logout", {
+            method: "POST",
+            credentials: "same-origin"
+        });
+
+        if (!response.ok) {
+            throw new Error("Logout failed");
+        }
+
+        currentStudent = null;
+        resetPopup();
+
+        window.location.replace(
+            "/frontend/pages/login.html"
+        );
+
+    } catch (error) {
+        toast(error.message);
+    }
 }

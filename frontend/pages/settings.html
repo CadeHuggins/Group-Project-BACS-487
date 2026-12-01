@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings | Application Tracker</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="/frontend/css/style.css">
 </head>
 <body>
  
@@ -34,7 +34,10 @@
     </div>
     <label class="check"><input type="checkbox" id="s-remind"> Also email me these reminders</label>
     <label class="check"><input type="checkbox" id="s-weekly"> Send me a weekly progress summary</label>
-    <p class="hint">Emails will be sent once the backend is connected. The reminders in the app already work.</p>
+    <p class="hint">
+        Your reminder preferences are saved to your account.
+        Automatic reminders and email delivery are coming soon.
+    </p>
     <p class="error hidden" id="notif-error"></p>
     <button type="submit">Save settings</button>
   </form>
@@ -47,7 +50,11 @@
       <div><label for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password"></div>
       <div><label for="pw-new2">Confirm new password</label><input id="pw-new2" type="password" autocomplete="new-password"></div>
     </div>
-    <p class="hint">At least 8 characters. The real password is stored by the backend, never in the browser.</p>
+    <p class="hint">
+        Your new password must be between 12 and 128 characters.
+        If you use Google Sign-In only, manage your password
+        through your Google account.
+    </p>
     <p class="error hidden" id="pw-error"></p>
     <button type="submit">Change password</button>
   </form>
@@ -60,46 +67,236 @@
   </div>
 </main>
  
-<script src="app.js"></script>
+<script src="/frontend/js/app.js"></script>
 <script>
   renderHeader("settings");
  
   /* ----- Reminders ----- */
-  const current = getSettings();
-  const BOXES = { "s-popup": "popup", "s-followup": "followup", "s-deadline": "deadline", "s-events": "events", "s-remind": "remind", "s-weekly": "weekly" };
-  Object.entries(BOXES).forEach(([id, key]) => $(id).checked = !!current[key]);
-  $("s-followdays").value = current.followDays;
-  $("s-deadlinedays").value = current.deadlineDays;
- 
-  const me = Store.get("user", {});
-  $("email-note").innerHTML = me.email
-    ? "Reminders are for " + esc(me.email) + ". You can change this on your <a href=\"profile.html\">profile</a>."
-    : "Add your email on your <a href=\"profile.html\">profile</a> to get reminders by email later.";
- 
-  $("notif-form").addEventListener("submit", e => {
+
+const BOXES = {
+    "s-popup": "popup",
+    "s-followup": "followup",
+    "s-deadline": "deadline",
+    "s-events": "events",
+    "s-remind": "remind",
+    "s-weekly": "weekly"
+};
+
+function disableSettings(disabled) {
+    $("notif-form").querySelectorAll("input, button")
+        .forEach(element => {
+            element.disabled = disabled;
+        });
+}
+
+function showSettingsError(message) {
+    $("notif-error").textContent = message;
+    $("notif-error").classList.remove("hidden");
+}
+
+function fillSettings(settings) {
+    Object.entries(BOXES).forEach(([id, key]) => {
+        $(id).checked = settings[key];
+    });
+
+    $("s-followdays").value = settings.followDays;
+    $("s-deadlinedays").value = settings.deadlineDays;
+}
+
+async function loadSettings() {
+    disableSettings(true);
+
+    try {
+        const response = await fetch("/api/settings", {
+            credentials: "same-origin",
+            cache: "no-store"
+        });
+
+        if (response.status === 401) {
+            window.location.replace(
+                "/frontend/pages/login.html"
+            );
+            return;
+        }
+
+        if (!response.ok) {
+            throw new Error("Unable to load settings");
+        }
+
+        const data = await response.json();
+
+        fillSettings(data.settings);
+        disableSettings(false);
+
+    } catch (error) {
+        showSettingsError(error.message);
+    }
+}
+
+async function loadAccountEmail() {
+    try {
+        const response = await fetch("/api/auth/me", {
+            credentials: "same-origin",
+            cache: "no-store"
+        });
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        $("email-note").textContent =
+            "Reminder preferences for " + data.student.email;
+
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+$("notif-form").addEventListener("submit", async e => {
     e.preventDefault();
-    const fd = Number($("s-followdays").value), dd = Number($("s-deadlinedays").value);
-    const err = $("notif-error");
-    if (!(fd >= 1 && fd <= 30) || !(dd >= 1 && dd <= 30)) { err.textContent = "Days must be a number from 1 to 30."; err.classList.remove("hidden"); return; }
-    err.classList.add("hidden");
-    const next = { ...Store.get("settings", {}), followDays: fd, deadlineDays: dd };
-    Object.entries(BOXES).forEach(([id, key]) => next[key] = $(id).checked);
-    Store.set("settings", next);
-    refreshBell();
-    toast("Settings saved");
-  });
- 
-  /* ----- Password (checked here, saved by the backend later) ----- */
-  $("pw-form").addEventListener("submit", e => {
-    e.preventDefault();
-    const err = $("pw-error");
-    const fail = m => { err.textContent = m; err.classList.remove("hidden"); };
-    if (!$("pw-old").value) return fail("Enter your current password.");
-    if ($("pw-new").value.length < 8) return fail("The new password must be at least 8 characters.");
-    if ($("pw-new").value !== $("pw-new2").value) return fail("The new passwords do not match.");
-    err.classList.add("hidden");
-    e.target.reset();
-    toast("Password looks good. The backend will save it.");
+
+    $("notif-error").classList.add("hidden");
+
+    const next = {
+        followDays: Number($("s-followdays").value),
+        deadlineDays: Number($("s-deadlinedays").value)
+    };
+
+    if (
+        !Number.isInteger(next.followDays) ||
+        !Number.isInteger(next.deadlineDays) ||
+        next.followDays < 1 ||
+        next.followDays > 30 ||
+        next.deadlineDays < 1 ||
+        next.deadlineDays > 30
+    ) {
+        showSettingsError(
+            "Days must be whole numbers from 1 to 30."
+        );
+        return;
+    }
+
+    Object.entries(BOXES).forEach(([id, key]) => {
+        next[key] = $(id).checked;
+    });
+
+    disableSettings(true);
+
+    try {
+        const response = await fetch("/api/settings", {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify(next)
+        });
+
+        if (response.status === 401) {
+            window.location.replace(
+                "/frontend/pages/login.html"
+            );
+            return;
+        }
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "Failed to save settings"
+            );
+        }
+
+        fillSettings(data.settings);
+        toast("Settings saved successfully");
+
+    } catch (error) {
+        showSettingsError(error.message);
+
+    } finally {
+        disableSettings(false);
+    }
+});
+
+loadSettings();
+loadAccountEmail();
+
+  /* ----- Change password ----- */
+
+  $("pw-form").addEventListener("submit", async e => {
+      e.preventDefault();
+
+      const err = $("pw-error");
+      const button = e.target.querySelector("button");
+
+      const fail = message => {
+          err.textContent = message;
+          err.classList.remove("hidden");
+      };
+
+      err.classList.add("hidden");
+
+      const currentPassword = $("pw-old").value;
+      const newPassword = $("pw-new").value;
+      const confirmPassword = $("pw-new2").value;
+
+      if (!currentPassword) {
+          return fail("Enter your current password.");
+      }
+
+      if (newPassword.length < 12 || newPassword.length > 128) {
+          return fail("Password must be between 12 and 128 characters.");
+      }
+
+      if (newPassword !== confirmPassword) {
+          return fail("The new passwords do not match.");
+      }
+
+      if (currentPassword === newPassword) {
+          return fail("Choose a different password.");
+      }
+
+      button.disabled = true;
+      button.textContent = "Changing password...";
+
+      try {
+          const response = await fetch("/api/auth/change-password", {
+              method: "PUT",
+              credentials: "same-origin",
+              headers: {
+                  "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                  currentPassword,
+                  newPassword
+              })
+          });
+
+          if (response.status === 401) {
+              window.location.replace(
+                  "/frontend/pages/login.html"
+              );
+              return;
+          }
+
+          const data = await response.json();
+
+          if (!response.ok) {
+              throw new Error(
+                  data.error || "Unable to change password"
+              );
+          }
+
+          e.target.reset();
+          toast("Password changed successfully");
+
+      } catch (error) {
+          fail(error.message);
+
+      } finally {
+          button.disabled = false;
+          button.textContent = "Change password";
+      }
   });
  
   /* ----- Your data ----- */
