@@ -1,0 +1,67 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { ROOT } from "./lib/db.mjs";
+
+const require = createRequire(import.meta.url);
+const { createHandler, createResumeHelperRouter, parseModelReply } = require(path.join(ROOT, "server-example/resumeHelperRoute.js"));
+
+function fakeRes() {
+  const r = { code: 200, body: null, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } };
+  return r;
+}
+const ok = payload => async () => ({ ok: true, json: async () => ({ content: [{ type: "text", text: payload }] }) });
+const body = (o = {}) => ({ body: { section: "summary", text: "I help customers.", targetJob: "Marketing Intern", ...o } });
+
+describe("resume helper route", () => {
+  it("refuses to be mounted without a login check", () => {
+    assert.throws(() => createResumeHelperRouter({}), /requireLogin/);
+    assert.throws(() => createResumeHelperRouter(), /requireLogin/);
+  });
+
+  it("rejects bad input before spending any money", async () => {
+    let calls = 0;
+    const h = createHandler({ fetchImpl: async () => { calls++; }, env: { ANTHROPIC_API_KEY: "k" } });
+    for (const bad of [{ section: "hacks" }, { text: "" }, { text: "x".repeat(4001) }, { targetJob: "y".repeat(201) }, { text: 42 }]) {
+      const res = fakeRes(); await h(body(bad), res);
+      assert.equal(res.code, 400, JSON.stringify(bad).slice(0, 40));
+    }
+    const res = fakeRes(); await h({}, res);
+    assert.equal(res.code, 400);
+    assert.equal(calls, 0);
+  });
+
+  it("answers 503 when the API key is not set", async () => {
+    const res = fakeRes(); await createHandler({ fetchImpl: ok("{}"), env: {} })(body(), res);
+    assert.equal(res.code, 503);
+  });
+
+  it("returns tips and a rewrite, and sends the key only to the AI service", async () => {
+    let sent;
+    const fetchImpl = async (url, init) => { sent = { url, init }; return ok('```json\n{"tips":["Use action verbs","Add numbers"],"suggestion":"Led 5 volunteers."}\n```')(); };
+    const res = fakeRes(); await createHandler({ fetchImpl, env: { ANTHROPIC_API_KEY: "SECRET-KEY" } })(body(), res);
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { tips: ["Use action verbs", "Add numbers"], suggestion: "Led 5 volunteers." });
+    assert.equal(sent.url, "https://api.anthropic.com/v1/messages");
+    assert.equal(sent.init.headers["x-api-key"], "SECRET-KEY");
+    assert.ok(!JSON.stringify(res.body).includes("SECRET-KEY"), "the key never reaches the browser");
+    const payload = JSON.parse(sent.init.body);
+    assert.equal(payload.max_tokens, 800);
+    assert.match(payload.system, /NEVER invent/);
+    assert.match(payload.messages[0].content, /Target job: Marketing Intern/);
+  });
+
+  it("answers 502 when the AI service fails or replies with nonsense", async () => {
+    for (const fetchImpl of [async () => { throw new Error("offline"); }, async () => ({ ok: false }), ok("not json at all"), ok('{"tips":[],"suggestion":""}')]) {
+      const res = fakeRes(); await createHandler({ fetchImpl, env: { ANTHROPIC_API_KEY: "k" } })(body(), res);
+      assert.equal(res.code, 502);
+    }
+  });
+
+  it("parseModelReply keeps at most 6 string tips", () => {
+    const r = parseModelReply(JSON.stringify({ tips: ["a", 1, "b", "c", "d", "e", "f", "g"], suggestion: null }));
+    assert.deepEqual(r.tips, ["a", "b", "c", "d", "e", "f"]);
+    assert.equal(r.suggestion, null);
+  });
+});
