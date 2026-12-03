@@ -1,315 +1,1126 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings | Application Tracker</title>
-<link rel="stylesheet" href="/frontend/css/style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Settings | Application Tracker</title>
+    <link rel="stylesheet" href="/frontend/css/style.css">
+
+    <style>
+        .settings-layout {
+            display: grid;
+            grid-template-columns: 230px minmax(0, 1fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        .settings-sidebar {
+            background: white;
+            border: 1px solid #ddd;
+            border-top: 3px solid #0b2545;
+            padding: 10px;
+        }
+
+        .settings-sidebar button {
+            display: block;
+            width: 100%;
+            text-align: left;
+            background: white;
+            color: #0b2545;
+            border: none;
+            padding: 15px;
+            margin: 4px 0;
+            font-size: 15px;
+            cursor: pointer;
+            border-radius: 4px;
+        }
+
+        .settings-sidebar button:hover {
+            background: #f5f6f9;
+        }
+
+        .settings-sidebar button.active {
+            background: #0b2545;
+            color: white;
+            border-left: 4px solid #c9a227;
+        }
+
+        .settings-panel {
+            min-width: 0;
+        }
+
+        .settings-panel[hidden] {
+            display: none !important;
+        }
+
+        .settings-panel h3 {
+            margin-top: 0;
+            color: #0b2545;
+        }
+
+        .settings-divider {
+            border: 0;
+            border-top: 1px solid #ddd;
+            margin: 24px 0;
+        }
+
+        .setting-item {
+            padding: 18px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .setting-item:last-child {
+            border-bottom: none;
+        }
+
+        .setting-item h4 {
+            margin: 0 0 8px;
+            color: #0b2545;
+        }
+
+        .setting-item p {
+            margin: 5px 0;
+        }
+
+        .coming-soon {
+            display: inline-block;
+            background: #eee;
+            color: #666;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+        }
+
+        .settings-actions {
+            margin-top: 20px;
+        }
+
+        .integration-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px;
+            padding: 20px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .integration-item h4 {
+            margin: 0 0 6px;
+            color: #0b2545;
+        }
+
+        .integration-item p {
+            margin: 0;
+        }
+
+        .settings-panel button:disabled,
+        .settings-panel input:disabled,
+        .settings-panel select:disabled {
+            opacity: .6;
+            cursor: not-allowed;
+        }
+
+        @media (max-width: 700px) {
+            .settings-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .settings-sidebar {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 5px;
+            }
+
+            .settings-sidebar button {
+                margin: 0;
+                padding: 12px;
+            }
+        }
+
+        .settings-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 20px;
+    }
+
+    .settings-heading h2 {
+        margin: 0;
+    }
+
+    .back-account {
+        display: inline-block;
+        padding: 10px 16px;
+        border: 1px solid #0b2545;
+        border-radius: 5px;
+        color: #0b2545;
+        background: white;
+        text-decoration: none;
+        font-weight: 600;
+        transition: 0.2s;
+    }
+
+    .back-account:hover {
+        background: #0b2545;
+        color: white;
+    }
+    </style>
 </head>
+
 <body>
- 
+
 <header id="header"></header>
- 
+
 <main>
-  <h2>Settings</h2>
- 
-  <form class="box" id="notif-form">
-    <h3>Reminders</h3>
-    <p class="muted" id="email-note" style="margin-top:0"></p>
-    <label class="check"><input type="checkbox" id="s-popup"> Show a pop-up with my reminders when I log in</label>
-    <label class="check"><input type="checkbox" id="s-followup"> Remind me when to send follow-up emails</label>
-    <label class="check"><input type="checkbox" id="s-deadline"> Remind me about deadlines for potential jobs and internships</label>
-    <label class="check"><input type="checkbox" id="s-events"> Remind me about interviews and other events</label>
-    <div class="row">
-      <div>
-        <label for="s-followdays">Follow up after (days)</label>
-        <input id="s-followdays" type="number" min="1" max="30">
-        <p class="hint">New applications get a follow-up date this many days after you apply.</p>
-      </div>
-      <div>
-        <label for="s-deadlinedays">Warn me before a deadline (days)</label>
-        <input id="s-deadlinedays" type="number" min="1" max="30">
-        <p class="hint">Potential jobs show up in your reminders this many days before the deadline.</p>
-      </div>
-    </div>
-    <label class="check"><input type="checkbox" id="s-remind"> Also email me these reminders</label>
-    <label class="check"><input type="checkbox" id="s-weekly"> Send me a weekly progress summary</label>
-    <p class="hint">
-        Your reminder preferences are saved to your account.
-        Automatic reminders and email delivery are coming soon.
-    </p>
-    <p class="error hidden" id="notif-error"></p>
-    <button type="submit">Save settings</button>
-  </form>
- 
-  <form class="box" id="pw-form" autocomplete="off">
-    <h3>Change password</h3>
-    <label for="pw-old">Current password</label>
-    <input id="pw-old" type="password" autocomplete="current-password">
-    <div class="row">
-      <div><label for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password"></div>
-      <div><label for="pw-new2">Confirm new password</label><input id="pw-new2" type="password" autocomplete="new-password"></div>
-    </div>
-    <p class="hint">
-        Your new password must be between 12 and 128 characters.
-        If you use Google Sign-In only, manage your password
-        through your Google account.
-    </p>
-    <p class="error hidden" id="pw-error"></p>
-    <button type="submit">Change password</button>
-  </form>
- 
-  <div class="box">
-        <h3>Your data</h3>
 
-        <p class="muted" style="margin-top:0">
-            Data export and deletion are coming soon.
-        </p>
+    <div class="settings-heading">
+        <h2>Settings</h2>
 
-        <button type="button" class="alt" id="export" disabled>
-            Download my data
-        </button>
-
-        <button type="button" class="danger" id="clear" disabled>
-            Clear jobs, tasks and events
-        </button>
+        <a href="/frontend/pages/account.html"
+            class="back-account"
+            id="settings-back">
+            &larr; Back to Account
+        </a>
     </div>
+
+    <div class="settings-layout">
+
+        <!-- Settings sidebar -->
+
+        <aside class="settings-sidebar" aria-label="Settings navigation">
+
+            <button type="button"
+                    class="active"
+                    data-tab="general"
+                    aria-pressed="true">
+                General
+            </button>
+
+            <button type="button"
+                    data-tab="notifications"
+                    aria-pressed="false">
+                Notifications
+            </button>
+
+            <button type="button"
+                    data-tab="scheduling"
+                    aria-pressed="false">
+                Scheduling
+            </button>
+
+            <button type="button"
+                    data-tab="security"
+                    aria-pressed="false">
+                Security
+            </button>
+
+            <button type="button"
+                    data-tab="privacy"
+                    aria-pressed="false">
+                Privacy &amp; Data
+            </button>
+
+            <button type="button"
+                    data-tab="integrations"
+                    aria-pressed="false">
+                Integrations
+            </button>
+
+        </aside>
+
+        <!-- Settings content -->
+
+        <div class="settings-content">
+
+            <!-- General -->
+
+            <div class="box settings-panel" id="panel-general">
+
+                <h3>General</h3>
+
+                <p class="muted">
+                    Customize your Application Tracker experience.
+                </p>
+
+                <div class="setting-item">
+
+                    <h4>Appearance</h4>
+
+                    <p class="muted">
+                        Choose how the application looks.
+                    </p>
+
+                    <label for="appearance">Theme</label>
+
+                    <select id="appearance" disabled>
+                        <option>Light</option>
+                        <option>Dark</option>
+                        <option>System default</option>
+                    </select>
+
+                    <p class="coming-soon">Coming soon</p>
+
+                </div>
+
+                <div class="setting-item">
+
+                    <h4>Dashboard preferences</h4>
+
+                    <label for="default-sort">
+                        Default application sorting
+                    </label>
+
+                    <select id="default-sort" disabled>
+                        <option>Newest first</option>
+                        <option>Oldest first</option>
+                        <option>Upcoming deadline</option>
+                        <option>Company name</option>
+                    </select>
+
+                    <p class="coming-soon">Coming soon</p>
+
+                </div>
+
+            </div>
+
+            <!-- Notification preferences -->
+
+            <form class="box settings-panel"
+                  id="panel-notifications"
+                  hidden>
+
+                <h3>Notifications</h3>
+
+                <p class="muted" id="email-note"></p>
+
+                <div class="setting-item">
+
+                    <h4>In-app notifications</h4>
+
+                    <label class="check">
+                        <input type="checkbox" id="s-popup">
+                        Show reminder popups when I log in
+                    </label>
+
+                    <label class="check">
+                        <input type="checkbox" id="s-followup">
+                        Follow-up reminders
+                    </label>
+
+                    <label class="check">
+                        <input type="checkbox" id="s-deadline">
+                        Application deadline reminders
+                    </label>
+
+                    <label class="check">
+                        <input type="checkbox" id="s-events">
+                        Interview and event reminders
+                    </label>
+
+                </div>
+
+                <div class="setting-item">
+
+                    <h4>Email notifications</h4>
+
+                    <label class="check">
+                        <input type="checkbox" id="s-remind">
+                        Email me reminders
+                    </label>
+
+                    <label class="check">
+                        <input type="checkbox" id="s-weekly">
+                        Send me a weekly progress summary
+                    </label>
+
+                    <p class="hint">
+                        Email delivery is coming soon.
+                    </p>
+
+                </div>
+
+                <p class="hint">
+                    Preferences are saved to your account.
+                    Automatic notification delivery is not yet enabled.
+                </p>
+
+                <p class="error hidden" id="notif-error"></p>
+
+                <button type="submit">
+                    Save notification settings
+                </button>
+
+            </form>
+
+            <!-- Scheduling -->
+
+            <form class="box settings-panel"
+                  id="panel-scheduling"
+                  hidden>
+
+                <h3>Scheduling</h3>
+
+                <p class="muted">
+                    Customize automatic scheduling and reminder timing.
+                </p>
+
+                <div class="setting-item">
+
+                    <h4>Application follow-ups</h4>
+
+                    <label for="s-followdays">
+                        Follow up after applying (days)
+                    </label>
+
+                    <input id="s-followdays"
+                           type="number"
+                           min="1"
+                           max="30"
+                           required>
+
+                    <p class="hint">
+                        Determines how many days after applying
+                        a follow-up is automatically scheduled.
+                        Changing this setting also updates existing
+                        automatic follow-ups unless they have been
+                        manually rescheduled or cancelled.
+                    </p>
+
+                </div>
+
+                <div class="setting-item">
+
+                    <h4>Alert reminders</h4>
+
+                    <label for="s-deadlinedays">
+                        Warn me before an event (days)
+                    </label>
+
+                    <input id="s-deadlinedays"
+                        type="number"
+                        min="1"
+                        max="30"
+                        required>
+
+                    <p class="hint">
+                        Determines how many days before a deadline,
+                        follow-up, interview or other scheduled event
+                        an alert will appear.
+                    </p>
+
+                </div>
+
+                <div class="setting-item">
+
+                    <h4>Event reminders</h4>
+
+                    <label class="check">
+                        <input type="checkbox" disabled>
+                        Remind me 1 day before
+                    </label>
+
+                    <label class="check">
+                        <input type="checkbox" disabled>
+                        Remind me 1 hour before
+                    </label>
+
+                    <p class="coming-soon">Coming soon</p>
+
+                </div>
+
+                <p class="error hidden" id="schedule-error"></p>
+
+                <button type="submit">
+                    Save scheduling settings
+                </button>
+
+            </form>
+
+            <!-- Security -->
+
+            <div class="box settings-panel"
+                 id="panel-security"
+                 hidden>
+
+                <h3>Security</h3>
+
+                <p class="muted">
+                    Manage your password and account security.
+                </p>
+
+                <hr class="settings-divider">
+
+                <form id="pw-form" autocomplete="off">
+
+                    <h4>Change password</h4>
+
+                    <label for="pw-old">
+                        Current password
+                    </label>
+
+                    <input id="pw-old"
+                           type="password"
+                           autocomplete="current-password"
+                           maxlength="128"
+                           required>
+
+                    <label for="pw-new">
+                        New password
+                    </label>
+
+                    <input id="pw-new"
+                           type="password"
+                           autocomplete="new-password"
+                           minlength="12"
+                           maxlength="128"
+                           required>
+
+                    <label for="pw-new2">
+                        Confirm new password
+                    </label>
+
+                    <input id="pw-new2"
+                           type="password"
+                           autocomplete="new-password"
+                           minlength="12"
+                           maxlength="128"
+                           required>
+
+                    <p class="hint">
+                        Your password must be between 12
+                        and 128 characters.
+                    </p>
+
+                    <p class="hint">
+                        If you use Google Sign-In only,
+                        manage your password through Google.
+                    </p>
+
+                    <p class="error hidden" id="pw-error"></p>
+
+                    <button type="submit">
+                        Change password
+                    </button>
+
+                </form>
+
+                <hr class="settings-divider">
+
+                <h4>Two-factor authentication</h4>
+
+                <p class="muted">
+                    Add another layer of protection to your account.
+                </p>
+
+                <button type="button" class="alt" disabled>
+                    Set up two-factor authentication
+                </button>
+
+                <p class="coming-soon">Coming soon</p>
+
+            </div>
+
+            <!-- Privacy and data -->
+
+            <div class="box settings-panel"
+                 id="panel-privacy"
+                 hidden>
+
+                <h3>Privacy &amp; Data</h3>
+
+                <p class="muted">
+                    Manage your personal information and stored data.
+                </p>
+
+                <div class="setting-item">
+
+                    <h4>Download your data</h4>
+
+                    <p class="muted">
+                        Export your profile, applications,
+                        calendar events and other account information.
+                    </p>
+
+                    <button type="button" class="alt" disabled>
+                        Download my data
+                    </button>
+
+                    <p class="coming-soon">Coming soon</p>
+
+                </div>
+
+                <div class="setting-item">
+
+                    <h4>Clear application data</h4>
+
+                    <p class="muted">
+                        Remove your applications, tasks and events
+                        without deleting your account.
+                    </p>
+
+                    <button type="button" class="danger" disabled>
+                        Clear application data
+                    </button>
+
+                    <p class="coming-soon">Coming soon</p>
+
+                </div>
+
+                <div class="setting-item">
+
+                    <h4 style="color:#b42318">
+                        Delete account
+                    </h4>
+
+                    <p class="muted">
+                        Permanently delete your account
+                        and associated personal information.
+                    </p>
+
+                    <button type="button" class="danger" disabled>
+                        Delete account
+                    </button>
+
+                    <p class="coming-soon">Coming soon</p>
+
+                </div>
+
+            </div>
+
+            <!-- Integrations -->
+
+            <div class="box settings-panel"
+                 id="panel-integrations"
+                 hidden>
+
+                <h3>Integrations</h3>
+
+                <p class="muted">
+                    Connect external services to Application Tracker.
+                </p>
+
+                <div class="integration-item">
+
+                    <div>
+                        <h4>Google Calendar</h4>
+
+                        <p class="muted">
+                            Sync interviews, deadlines and follow-ups.
+                        </p>
+                    </div>
+
+                    <button type="button" class="alt" disabled>
+                        Connect
+                    </button>
+
+                </div>
+
+                <div class="integration-item">
+
+                    <div>
+                        <h4>Microsoft Outlook</h4>
+
+                        <p class="muted">
+                            Connect your Outlook calendar.
+                        </p>
+                    </div>
+
+                    <button type="button" class="alt" disabled>
+                        Connect
+                    </button>
+
+                </div>
+
+                <div class="integration-item">
+
+                    <div>
+                        <h4>Browser extension</h4>
+
+                        <p class="muted">
+                            Import job information from LinkedIn,
+                            Indeed and other job websites.
+                        </p>
+                    </div>
+
+                    <button type="button" class="alt" disabled>
+                        Install
+                    </button>
+
+                </div>
+
+                <div class="integration-item">
+
+                    <div>
+                        <h4>AI resume tailoring</h4>
+
+                        <p class="muted">
+                            Customize your resume for individual
+                            job applications.
+                        </p>
+                    </div>
+
+                    <button type="button" class="alt" disabled>
+                        Configure
+                    </button>
+
+                </div>
+
+                <p class="hint">
+                    These integrations are currently in development.
+                </p>
+
+            </div>
+
+        </div>
+
+    </div>
+
 </main>
- 
+
 <script src="/frontend/js/app.js"></script>
+
 <script>
-  renderHeader("settings");
- 
-  /* ----- Reminders ----- */
 
-const BOXES = {
-    "s-popup": "popup",
-    "s-followup": "followup",
-    "s-deadline": "deadline",
-    "s-events": "events",
-    "s-remind": "remind",
-    "s-weekly": "weekly"
-};
+    renderHeader("settings");
 
-function disableSettings(disabled) {
-    $("notif-form").querySelectorAll("input, button")
-        .forEach(element => {
-            element.disabled = disabled;
+    /* ----- Settings navigation ----- */
+
+    const tabs = document.querySelectorAll("[data-tab]");
+
+    function showTab(name) {
+
+        tabs.forEach(button => {
+
+            const active = button.dataset.tab === name;
+
+            button.classList.toggle("active", active);
+
+            button.setAttribute("aria-pressed", String(active));
+
         });
-}
 
-function showSettingsError(message) {
-    $("notif-error").textContent = message;
-    $("notif-error").classList.remove("hidden");
-}
+        document.querySelectorAll(".settings-panel")
+            .forEach(panel => {
 
-function fillSettings(settings) {
-    Object.entries(BOXES).forEach(([id, key]) => {
-        $(id).checked = settings[key];
+                panel.hidden = panel.id !== "panel-" + name;
+
+            });
+    }
+
+    tabs.forEach(button => {
+
+        button.addEventListener("click", () => {
+
+            showTab(button.dataset.tab);
+
+        });
+
     });
 
-    $("s-followdays").value = settings.followDays;
-    $("s-deadlinedays").value = settings.deadlineDays;
-}
+    /* ----- Settings database connection ----- */
 
-async function loadSettings() {
-    disableSettings(true);
-
-    try {
-        const response = await fetch("/api/settings", {
-            credentials: "same-origin",
-            cache: "no-store"
-        });
-
-        if (response.status === 401) {
-            window.location.replace(
-                "/frontend/pages/login.html"
-            );
-            return;
-        }
-
-        if (!response.ok) {
-            throw new Error("Unable to load settings");
-        }
-
-        const data = await response.json();
-
-        fillSettings(data.settings);
-        disableSettings(false);
-
-    } catch (error) {
-        showSettingsError(error.message);
-    }
-}
-
-async function loadAccountEmail() {
-    try {
-        const response = await fetch("/api/auth/me", {
-            credentials: "same-origin",
-            cache: "no-store"
-        });
-
-        if (!response.ok) return;
-
-        const data = await response.json();
-
-        $("email-note").textContent =
-            "Reminder preferences for " + data.student.email;
-
-    } catch (error) {
-        console.error(error);
-    }
-}
-
-$("notif-form").addEventListener("submit", async e => {
-    e.preventDefault();
-
-    $("notif-error").classList.add("hidden");
-
-    const next = {
-        followDays: Number($("s-followdays").value),
-        deadlineDays: Number($("s-deadlinedays").value)
+    const BOXES = {
+        "s-popup": "popup",
+        "s-followup": "followup",
+        "s-deadline": "deadline",
+        "s-events": "events",
+        "s-remind": "remind",
+        "s-weekly": "weekly"
     };
 
-    if (
-        !Number.isInteger(next.followDays) ||
-        !Number.isInteger(next.deadlineDays) ||
-        next.followDays < 1 ||
-        next.followDays > 30 ||
-        next.deadlineDays < 1 ||
-        next.deadlineDays > 30
-    ) {
-        showSettingsError(
-            "Days must be whole numbers from 1 to 30."
-        );
-        return;
-    }
+    let savedSettings = null;
+    let settingsBusy = false;
 
-    Object.entries(BOXES).forEach(([id, key]) => {
-        next[key] = $(id).checked;
-    });
+    function disableSettings(disabled) {
 
-    disableSettings(true);
-
-    try {
-        const response = await fetch("/api/settings", {
-            method: "PUT",
-            credentials: "same-origin",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify(next)
+        Object.keys(BOXES).forEach(id => {
+            $(id).disabled = disabled;
         });
 
-        if (response.status === 401) {
-            window.location.replace(
-                "/frontend/pages/login.html"
-            );
-            return;
-        }
+        $("s-followdays").disabled = disabled;
+        $("s-deadlinedays").disabled = disabled;
 
-        const data = await response.json();
+        document.querySelectorAll(
+            "#panel-notifications button[type='submit'], " +
+            "#panel-scheduling button[type='submit']"
+        ).forEach(button => {
 
-        if (!response.ok) {
-            throw new Error(
-                data.error || "Failed to save settings"
-            );
-        }
+            button.disabled = disabled;
 
-        fillSettings(data.settings);
-        toast("Settings saved successfully");
-
-    } catch (error) {
-        showSettingsError(error.message);
-
-    } finally {
-        disableSettings(false);
+        });
     }
-});
 
-loadSettings();
-loadAccountEmail();
+    function showSettingsError(id, message) {
 
-  /* ----- Change password ----- */
+        $(id).textContent = message;
 
-  $("pw-form").addEventListener("submit", async e => {
-      e.preventDefault();
+        $(id).classList.remove("hidden");
+    }
 
-      const err = $("pw-error");
-      const button = e.target.querySelector("button");
+    function fillSettings(settings) {
 
-      const fail = message => {
-          err.textContent = message;
-          err.classList.remove("hidden");
-      };
+        savedSettings = { ...settings };
 
-      err.classList.add("hidden");
+        Object.entries(BOXES).forEach(([id, key]) => {
 
-      const currentPassword = $("pw-old").value;
-      const newPassword = $("pw-new").value;
-      const confirmPassword = $("pw-new2").value;
+            $(id).checked = settings[key];
 
-      if (!currentPassword) {
-          return fail("Enter your current password.");
-      }
+        });
 
-      if (newPassword.length < 12 || newPassword.length > 128) {
-          return fail("Password must be between 12 and 128 characters.");
-      }
+        $("s-followdays").value = settings.followDays;
 
-      if (newPassword !== confirmPassword) {
-          return fail("The new passwords do not match.");
-      }
+        $("s-deadlinedays").value = settings.deadlineDays;
+    }
 
-      if (currentPassword === newPassword) {
-          return fail("Choose a different password.");
-      }
+    async function loadSettings() {
 
-      button.disabled = true;
-      button.textContent = "Changing password...";
+        disableSettings(true);
 
-      try {
-          const response = await fetch("/api/auth/change-password", {
-              method: "PUT",
-              credentials: "same-origin",
-              headers: {
-                  "Content-Type": "application/json"
-              },
-              body: JSON.stringify({
-                  currentPassword,
-                  newPassword
-              })
-          });
+        try {
 
-          if (response.status === 401) {
-              window.location.replace(
-                  "/frontend/pages/login.html"
-              );
-              return;
-          }
+            const response = await fetch("/api/settings", {
+                credentials: "same-origin",
+                cache: "no-store"
+            });
 
-          const data = await response.json();
+            if (response.status === 401) {
 
-          if (!response.ok) {
-              throw new Error(
-                  data.error || "Unable to change password"
-              );
-          }
+                window.location.replace(
+                    "/frontend/pages/login.html"
+                );
 
-          e.target.reset();
-          toast("Password changed successfully");
+                return;
+            }
 
-      } catch (error) {
-          fail(error.message);
+            if (!response.ok) {
 
-      } finally {
-          button.disabled = false;
-          button.textContent = "Change password";
-      }
-  });
- 
-  /* ----- Your data ----- */
-  
+                throw new Error("Unable to load settings");
+            }
+
+            const data = await response.json();
+
+            fillSettings(data.settings);
+
+            disableSettings(false);
+
+        } catch (error) {
+
+            showSettingsError("notif-error", error.message);
+
+            showSettingsError("schedule-error", error.message);
+        }
+    }
+
+    async function loadAccountEmail() {
+
+        try {
+
+            const response = await fetch("/api/auth/me", {
+                credentials: "same-origin",
+                cache: "no-store"
+            });
+
+            if (!response.ok) return;
+
+            const data = await response.json();
+
+            $("email-note").textContent =
+                "Reminder preferences for " + data.student.email;
+
+        } catch (error) {
+
+            console.error(error);
+        }
+    }
+
+    /* ----- Save settings ----- */
+
+    async function saveSettings(section) {
+
+        if (settingsBusy || !savedSettings) return;
+
+        const errorId = section === "notifications"
+            ? "notif-error"
+            : "schedule-error";
+
+        $(errorId).classList.add("hidden");
+
+        const next = { ...savedSettings };
+
+        if (section === "notifications") {
+
+            Object.entries(BOXES).forEach(([id, key]) => {
+
+                next[key] = $(id).checked;
+
+            });
+
+        } else {
+
+            next.followDays = Number($("s-followdays").value);
+
+            next.deadlineDays = Number($("s-deadlinedays").value);
+
+            if (
+                !Number.isInteger(next.followDays) ||
+                !Number.isInteger(next.deadlineDays) ||
+                next.followDays < 1 ||
+                next.followDays > 30 ||
+                next.deadlineDays < 1 ||
+                next.deadlineDays > 30
+            ) {
+
+                showSettingsError(
+                    errorId,
+                    "Days must be whole numbers from 1 to 30."
+                );
+
+                return;
+            }
+        }
+
+        settingsBusy = true;
+
+        disableSettings(true);
+
+        try {
+
+            const response = await fetch("/api/settings", {
+
+                method: "PUT",
+
+                credentials: "same-origin",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify(next)
+
+            });
+
+            if (response.status === 401) {
+
+                window.location.replace(
+                    "/frontend/pages/login.html"
+                );
+
+                return;
+            }
+
+            const data = await response.json();
+
+            if (!response.ok) {
+
+                throw new Error(
+                    data.error || "Failed to save settings"
+                );
+            }
+
+            savedSettings = { ...data.settings };
+
+            if (section === "notifications") {
+
+                Object.entries(BOXES).forEach(([id, key]) => {
+
+                    $(id).checked = savedSettings[key];
+
+                });
+
+            } else {
+
+                $("s-followdays").value =
+                    savedSettings.followDays;
+
+                $("s-deadlinedays").value =
+                    savedSettings.deadlineDays;
+            }
+
+            toast("Settings saved successfully");
+
+        } catch (error) {
+
+            showSettingsError(errorId, error.message);
+
+        } finally {
+
+            settingsBusy = false;
+
+            disableSettings(false);
+        }
+    }
+
+    $("panel-notifications").addEventListener(
+        "submit",
+        event => {
+
+            event.preventDefault();
+
+            saveSettings("notifications");
+
+        }
+    );
+
+    $("panel-scheduling").addEventListener(
+        "submit",
+        event => {
+
+            event.preventDefault();
+
+            saveSettings("scheduling");
+
+        }
+    );
+
+    /* ----- Change password ----- */
+
+    $("pw-form").addEventListener("submit", async event => {
+
+        event.preventDefault();
+
+        const err = $("pw-error");
+
+        const button = event.target.querySelector("button");
+
+        const fail = message => {
+
+            err.textContent = message;
+
+            err.classList.remove("hidden");
+        };
+
+        err.classList.add("hidden");
+
+        const currentPassword = $("pw-old").value;
+
+        const newPassword = $("pw-new").value;
+
+        const confirmPassword = $("pw-new2").value;
+
+        if (!currentPassword) {
+
+            return fail("Enter your current password.");
+        }
+
+        if (
+            newPassword.length < 12 ||
+            newPassword.length > 128
+        ) {
+
+            return fail(
+                "Password must be between 12 and 128 characters."
+            );
+        }
+
+        if (newPassword !== confirmPassword) {
+
+            return fail("The new passwords do not match.");
+        }
+
+        if (currentPassword === newPassword) {
+
+            return fail("Choose a different password.");
+        }
+
+        button.disabled = true;
+
+        button.textContent = "Changing password...";
+
+        try {
+
+            const response = await fetch(
+                "/api/auth/change-password",
+                {
+
+                    method: "PUT",
+
+                    credentials: "same-origin",
+
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+
+                    body: JSON.stringify({
+                        currentPassword,
+                        newPassword
+                    })
+
+                }
+            );
+
+            if (response.status === 401) {
+
+                window.location.replace(
+                    "/frontend/pages/login.html"
+                );
+
+                return;
+            }
+
+            const data = await response.json();
+
+            if (!response.ok) {
+
+                throw new Error(
+                    data.error || "Unable to change password"
+                );
+            }
+
+            event.target.reset();
+
+            toast("Password changed successfully");
+
+        } catch (error) {
+
+            fail(error.message);
+
+        } finally {
+
+            button.disabled = false;
+
+            button.textContent = "Change password";
+        }
+    });
+
+    /* ----- Initialize settings ----- */
+
+    const settingsSource =
+        new URLSearchParams(window.location.search).get("from");
+
+    const backButton = document.getElementById("settings-back");
+
+    if (settingsSource === "schedule") {
+        backButton.href = "/frontend/pages/schedule.html";
+        backButton.textContent = "← Back to Schedule";
+    } else {
+        backButton.href = "/frontend/pages/account.html";
+        backButton.textContent = "← Back to Account";
+    }
+
+    const requestedTab =
+        new URLSearchParams(window.location.search).get("tab");
+
+    if (
+        requestedTab &&
+        Array.from(tabs).some(
+            button => button.dataset.tab === requestedTab
+        )
+    ) {
+
+        showTab(requestedTab);
+
+    } else {
+
+        showTab("general");
+    }
+
+    loadSettings();
+
+    loadAccountEmail();
+
 </script>
+
 </body>
 </html>

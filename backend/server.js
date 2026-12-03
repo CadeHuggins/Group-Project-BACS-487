@@ -654,45 +654,53 @@ app.get("/api/settings", requireLogin, async (req, res) => {
 });
 
 app.put("/api/settings", requireLogin, async (req, res) => {
+
+    const {
+        popup,
+        followup,
+        deadline,
+        events,
+        remind,
+        weekly,
+        followDays,
+        deadlineDays
+    } = req.body || {};
+
+    const preferences = [
+        popup,
+        followup,
+        deadline,
+        events,
+        remind,
+        weekly
+    ];
+
+    if (!preferences.every(value => typeof value === "boolean")) {
+        return res.status(400).json({
+            error: "Invalid reminder preferences"
+        });
+    }
+
+    if (
+        !Number.isInteger(followDays) ||
+        !Number.isInteger(deadlineDays) ||
+        followDays < 1 || followDays > 30 ||
+        deadlineDays < 1 || deadlineDays > 30
+    ) {
+        return res.status(400).json({
+            error: "Days must be integers between 1 and 30"
+        });
+    }
+
+    let client;
+
     try {
-        const {
-            popup,
-            followup,
-            deadline,
-            events,
-            remind,
-            weekly,
-            followDays,
-            deadlineDays
-        } = req.body || {};
 
-        const preferences = [
-            popup,
-            followup,
-            deadline,
-            events,
-            remind,
-            weekly
-        ];
+        client = await pool.connect();
 
-        if (!preferences.every(value => typeof value === "boolean")) {
-            return res.status(400).json({
-                error: "Invalid reminder preferences"
-            });
-        }
+        await client.query("BEGIN");
 
-        if (
-            !Number.isInteger(followDays) ||
-            !Number.isInteger(deadlineDays) ||
-            followDays < 1 || followDays > 30 ||
-            deadlineDays < 1 || deadlineDays > 30
-        ) {
-            return res.status(400).json({
-                error: "Days must be integers between 1 and 30"
-            });
-        }
-
-        const result = await pool.query(
+        const result = await client.query(
             `INSERT INTO student_settings (
                 student_id,
                 popup,
@@ -734,17 +742,52 @@ app.put("/api/settings", requireLogin, async (req, res) => {
             ]
         );
 
+        // Recalculate existing automatic follow-up dates.
+
+        const updatedApplications = await client.query(
+            `UPDATE applications
+             SET follow_up_date = applied_at + $2::integer
+             WHERE student_id = $1
+               AND status IN ('Applied', 'Interview')
+               AND applied_at IS NOT NULL
+               AND follow_up_override = FALSE
+               AND follow_up_date IS DISTINCT FROM
+                   (applied_at + $2::integer)`,
+            [
+                req.session.studentId,
+                followDays
+            ]
+        );
+
+        await client.query("COMMIT");
+
         res.json({
             message: "Settings saved successfully",
-            settings: result.rows[0]
+            settings: result.rows[0],
+            updatedApplications: updatedApplications.rowCount
         });
 
     } catch (error) {
+
+        if (client) {
+            try {
+                await client.query("ROLLBACK");
+            } catch (rollbackError) {
+                console.error("Rollback error:", rollbackError.message);
+            }
+        }
+
         console.error("Save settings error:", error.message);
 
         res.status(500).json({
             error: "Failed to save settings"
         });
+
+    } finally {
+
+        if (client) {
+            client.release();
+        }
     }
 });
 
@@ -1144,18 +1187,58 @@ app.post("/api/applications", requireLogin, async (req, res) => {
       });
     }
 
+    const appliedAt = req.body.applied_at || null;
+
+    if (
+        appliedAt !== null &&
+        (
+            typeof appliedAt !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(appliedAt) ||
+            appliedAt.startsWith("0000-") ||
+            Number.isNaN(Date.parse(appliedAt)) ||
+            new Date(appliedAt).toISOString().slice(0, 10) !== appliedAt
+        )
+    ) {
+        return res.status(400).json({
+            error: "Invalid application submission date"
+        });
+    }
+
     const result = await pool.query(
-      `INSERT INTO applications
-       (student_id, company, position, status, deadline)
-       VALUES ($1, $2, $3, $4, $5)
-       RETURNING *`,
-      [
-        req.session.studentId,
-        company.trim(),
-        position.trim(),
-        applicationStatus,
-        deadline || null
-      ]
+        `INSERT INTO applications (
+            student_id,
+            company,
+            position,
+            status,
+            deadline,
+            applied_at,
+            follow_up_date
+        )
+        VALUES (
+        $1, $2, $3, $4::varchar, $5,
+        $6::date,
+        CASE
+            WHEN $4::varchar IN ('Applied', 'Interview')
+                THEN $6::date + COALESCE(
+                    (SELECT follow_days
+                    FROM student_settings
+                    WHERE student_id = $1),
+                    7
+                )
+                ELSE NULL
+            END
+        )
+        RETURNING *`,
+        [
+            req.session.studentId,
+            company.trim(),
+            position.trim(),
+            applicationStatus,
+            deadline || null,
+            applicationStatus === "Saved"
+                ? null
+                : appliedAt
+        ]
     );
 
     res.status(201).json({
@@ -1172,27 +1255,37 @@ app.post("/api/applications", requireLogin, async (req, res) => {
 });
 
 app.get("/api/applications", requireLogin, async (req, res) => {
-  try {
-    const result = await pool.query(
-      `SELECT id, company, position, status, deadline, created_at
-       FROM applications
-       WHERE student_id = $1
-       ORDER BY created_at DESC, id DESC`,
-      [req.session.studentId]
-    );
+    try {
+        const result = await pool.query(
+            `SELECT
+                id,
+                company,
+                position,
+                status,
+                TO_CHAR(applied_at, 'YYYY-MM-DD') AS applied_at,
+                TO_CHAR(deadline, 'YYYY-MM-DD') AS deadline,
+                TO_CHAR(follow_up_date, 'YYYY-MM-DD') AS follow_up_date,
+                hide_applied_event,
+                follow_up_override,
+                created_at
+            FROM applications
+            WHERE student_id = $1
+            ORDER BY created_at DESC`,
+            [req.session.studentId]
+        );
 
-    res.json({
-      message: "Applications retrieved successfully",
-      applications: result.rows
-    });
+        res.json({
+            message: "Applications retrieved successfully",
+            applications: result.rows
+        });
 
-  } catch (error) {
-    console.error("Get applications error:", error);
+    } catch (error) {
+        console.error("Get applications error:", error);
 
-    res.status(500).json({
-      error: "Failed to retrieve applications"
-    });
-  }
+        res.status(500).json({
+            error: "Failed to load applications"
+        });
+    }
 });
 
 
@@ -1244,23 +1337,79 @@ app.put("/api/applications/:id", requireLogin, async (req, res) => {
       });
     }
 
+    const appliedAt = req.body.applied_at ?? null;
+
+    if (
+        appliedAt !== null &&
+        (
+            typeof appliedAt !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(appliedAt) ||
+            appliedAt.startsWith("0000-") ||
+            Number.isNaN(Date.parse(appliedAt)) ||
+            new Date(appliedAt).toISOString().slice(0, 10) !== appliedAt
+        )
+    ) {
+        return res.status(400).json({
+            error: "Invalid application submission date"
+        });
+    }
+    
     const result = await pool.query(
       `UPDATE applications
-       SET company = $1,
-           position = $2,
-           status = $3,
-           deadline = $4
-       WHERE id = $5 AND student_id = $6
-       RETURNING *`,
+      SET company = $1,
+          position = $2,
+          status = $3::varchar,
+          deadline = $4,
+
+          applied_at = CASE
+              WHEN $3::varchar = 'Saved' THEN NULL
+              ELSE $7::date
+          END,
+
+          hide_applied_event = CASE
+              WHEN $3::varchar = 'Saved'
+                    OR applied_at IS DISTINCT FROM $7::date
+              THEN FALSE
+              ELSE hide_applied_event
+          END,
+
+          follow_up_override = CASE
+              WHEN $3::varchar NOT IN ('Applied', 'Interview')
+                    OR status NOT IN ('Applied', 'Interview')
+                    OR applied_at IS DISTINCT FROM $7::date
+              THEN FALSE
+              ELSE follow_up_override
+          END,
+
+          follow_up_date = CASE
+              WHEN $3::varchar NOT IN ('Applied', 'Interview')
+              THEN NULL
+
+              WHEN follow_up_override = TRUE
+                    AND status IN ('Applied', 'Interview')
+                    AND applied_at IS NOT DISTINCT FROM $7::date
+              THEN follow_up_date
+
+              ELSE $7::date + COALESCE(
+                  (SELECT follow_days
+                    FROM student_settings
+                    WHERE student_id = $6),
+                  7
+              )
+          END
+
+      WHERE id = $5 AND student_id = $6
+      RETURNING *`,
       [
-        company.trim(),
-        position.trim(),
-        status,
-        deadline || null,
-        applicationId,
-        req.session.studentId
+          company.trim(),
+          position.trim(),
+          status,
+          deadline || null,
+          applicationId,
+          req.session.studentId,
+          appliedAt
       ]
-    );
+  );
 
     if (result.rows.length === 0) {
       return res.status(404).json({
@@ -1280,6 +1429,171 @@ app.put("/api/applications/:id", requireLogin, async (req, res) => {
     });
   }
 });
+
+/* ----- Manage automatic calendar events ----- */
+
+app.patch(
+    "/api/applications/:id/schedule",
+    requireLogin,
+    async (req, res) => {
+
+        try {
+
+            const { id } = req.params;
+            const { field, date } = req.body || {};
+
+            if (
+                !/^[1-9]\d{0,18}$/.test(id) ||
+                BigInt(id) > 9223372036854775807n
+            ) {
+                return res.status(400).json({
+                    error: "Invalid application ID"
+                });
+            }
+
+            const allowedFields = [
+                "applied_at",
+                "deadline",
+                "follow_up_date"
+            ];
+
+            if (!allowedFields.includes(field)) {
+                return res.status(400).json({
+                    error: "Invalid calendar event type"
+                });
+            }
+
+            if (date !== null) {
+
+                if (
+                    typeof date !== "string" ||
+                    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+                    date.startsWith("0000-") ||
+                    Number.isNaN(Date.parse(date)) ||
+                    new Date(date).toISOString().slice(0, 10) !== date
+                ) {
+                    return res.status(400).json({
+                        error: "Invalid event date"
+                    });
+                }
+            }
+
+            const studentId = req.session.studentId;
+
+            let result;
+
+            /* ----- Date Applied ----- */
+
+            if (field === "applied_at") {
+
+                if (date === null) {
+
+                    // Hide the calendar event without
+                    // deleting the original submission date.
+
+                    result = await pool.query(
+                        `UPDATE applications
+                         SET hide_applied_event = TRUE
+                         WHERE id = $1
+                           AND student_id = $2
+                           AND status <> 'Saved'
+                           AND applied_at IS NOT NULL
+                         RETURNING id`,
+                        [id, studentId]
+                    );
+
+                } else {
+
+                    result = await pool.query(
+                        `UPDATE applications
+                         SET applied_at = $3::date,
+                             hide_applied_event = FALSE,
+
+                             follow_up_date = CASE
+                                 WHEN status NOT IN (
+                                     'Applied', 'Interview'
+                                 )
+                                 THEN NULL
+
+                                 WHEN follow_up_override = TRUE
+                                 THEN follow_up_date
+
+                                 ELSE $3::date + COALESCE(
+                                     (SELECT follow_days
+                                      FROM student_settings
+                                      WHERE student_id = $2),
+                                     7
+                                 )
+                             END
+
+                         WHERE id = $1
+                           AND student_id = $2
+                           AND status <> 'Saved'
+                         RETURNING id`,
+                        [id, studentId, date]
+                    );
+                }
+            }
+
+            /* ----- Deadline ----- */
+
+            if (field === "deadline") {
+
+                result = await pool.query(
+                    `UPDATE applications
+                     SET deadline = $3::date
+                     WHERE id = $1
+                       AND student_id = $2
+                       AND status IN (
+                           'Saved', 'Applied', 'Interview'
+                       )
+                     RETURNING id`,
+                    [id, studentId, date]
+                );
+            }
+
+            /* ----- Follow-up ----- */
+
+            if (field === "follow_up_date") {
+
+                result = await pool.query(
+                    `UPDATE applications
+                     SET follow_up_date = $3::date,
+                         follow_up_override = TRUE
+                     WHERE id = $1
+                       AND student_id = $2
+                       AND status IN ('Applied', 'Interview')
+                     RETURNING id`,
+                    [id, studentId, date]
+                );
+            }
+
+            if (result.rowCount === 0) {
+
+                return res.status(404).json({
+                    error: "Application event not found"
+                });
+            }
+
+            res.json({
+                message: date === null
+                    ? "Calendar event removed"
+                    : "Calendar event updated"
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Automatic event error:",
+                error.message
+            );
+
+            res.status(500).json({
+                error: "Failed to update calendar event"
+            });
+        }
+    }
+);
 
 app.delete("/api/applications/:id", async (req, res) => {
   if (!req.session.studentId) {
