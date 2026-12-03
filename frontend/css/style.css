@@ -279,3 +279,302 @@ input[type=number] { max-width: 120px; }
   .hover-card dl { grid-template-columns: 90px 1fr; }
 }
 .toc { margin-top: .75rem; }
+
+/* =========================================
+   Global loading screen
+   ========================================= */
+
+#app-loader {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: #0b2545;
+    color: white;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    gap: 18px;
+    text-align: center;
+    padding: 24px;
+    box-sizing: border-box;
+}
+
+#app-loader[hidden] {
+    display: none !important;
+}
+
+#app-loader h2 {
+    color: white;
+    font-size: 28px;
+    margin: 0;
+}
+
+#app-loader h2 span {
+    color: #c9a227;
+}
+
+#app-loader p {
+    color: #e6e8ee;
+    margin: 0;
+    font-size: 15px;
+}
+
+.loader-spinner {
+    width: 54px;
+    height: 54px;
+
+    border: 4px solid rgba(255, 255, 255, 0.15);
+    border-top-color: #c9a227;
+    border-radius: 50%;
+
+    animation: loader-spin 0.8s linear infinite;
+}
+
+@keyframes loader-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+#app-loader button {
+    background: #c9a227;
+    color: #0b2545;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+body.app-loading {
+    overflow: hidden;
+}
+
+body.app-loading > :not(#app-loader):not(script) {
+    visibility: hidden;
+}
+
+/* Skeleton placeholders */
+
+.skeleton {
+    background: linear-gradient(
+        90deg,
+        #e6e8ee 25%,
+        #f5f6f9 50%,
+        #e6e8ee 75%
+    );
+
+    background-size: 200% 100%;
+    animation: skeleton-loading 1.5s infinite;
+    border-radius: 5px;
+}
+
+@keyframes skeleton-loading {
+    from {
+        background-position: 200% 0;
+    }
+
+    to {
+        background-position: -200% 0;
+    }
+}
+
+/* Disabled buttons */
+
+button:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
+/* Accessibility */
+
+@media (prefers-reduced-motion: reduce) {
+    .loader-spinner,
+    .skeleton {
+        animation: none;
+    }
+}
+
+/* =========================================
+   Shared application header
+   ========================================= */
+
+header.shared-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+
+    width: 100%;
+    box-sizing: border-box;
+
+    background: #0b2545;
+    color: white;
+    border-bottom: 4px solid #c9a227;
+
+    padding: 1rem 1.5rem;
+    gap: 16px;
+}
+
+/* Application Tracker title */
+
+.shared-header h1 {
+    margin: 0;
+    font-size: 1.4rem;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.shared-header h1 span {
+    color: #c9a227;
+}
+
+/* Navigation */
+
+.shared-header .shared-navigation {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: clamp(12px, 1.8vw, 32px);
+}
+
+.shared-header .shared-navigation > a {
+    color: white;
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: normal;
+    margin: 0;
+    padding: 5px 0;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+}
+
+.shared-header .shared-navigation > a:hover,
+.shared-header .shared-navigation > a.active {
+    color: #c9a227;
+    border-bottom-color: #c9a227;
+}
+
+/* Username and logout */
+
+.shared-header .shared-user-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 15px;
+    margin: 0;
+    font-size: 14px;
+}
+
+.shared-header .header-account-link {
+    display: inline;
+    color: white;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.shared-header #header-user-name {
+    color: white;
+    font-weight: bold;
+}
+
+.shared-header .header-account-link:hover {
+    color: #c9a227;
+}
+
+/* Logout button */
+
+.shared-header #header-logout {
+    background: #c9a227;
+    color: #0b2545;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: bold;
+
+    padding: 8px 16px;
+    margin: 0;
+
+    border: none;
+    border-radius: 0;
+    width: auto;
+    height: auto;
+
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.shared-header #header-logout:hover {
+    background: #b8931f;
+}
+
+/* Notification bell */
+
+.shared-header .menu {
+    margin: 0;
+}
+
+.shared-header #bell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    color: white;
+    background: transparent;
+    border: none;
+
+    padding: 5px;
+    margin: 0;
+}
+
+.shared-header #bell:hover {
+    color: #c9a227;
+}
+
+/* Smaller desktop screens */
+
+@media (max-width: 1350px) {
+    header.shared-header {
+        padding: 12px 16px;
+        gap: 12px;
+    }
+
+    .shared-header .shared-navigation {
+        gap: 12px;
+    }
+
+    .shared-header .shared-user-bar {
+        gap: 10px;
+    }
+
+    .shared-header h1 {
+        font-size: 1.2rem;
+    }
+}
+
+/* Mobile screens */
+
+@media (max-width: 1100px) {
+    header.shared-header {
+        flex-wrap: wrap;
+    }
+
+    .shared-header .shared-navigation {
+        order: 3;
+        flex-basis: 100%;
+        flex-wrap: wrap;
+    }
+}
+
+@media (max-width: 600px) {
+    .shared-header .shared-user-bar {
+        flex-wrap: wrap;
+        flex-shrink: 1;
+    }
+}

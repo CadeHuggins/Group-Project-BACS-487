@@ -193,43 +193,96 @@ document.addEventListener("click", e => {
 /* ---------- Header: links, Contents menu, reminder bell ---------- */
 const BELL_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>';
  
-function renderHeader(active) {
-  const navActive = (active === "profile" || active === "settings") ? "account" : active;
-  const main = PAGES.filter(p => ["landing", "todo", "resume", "schedule", "account"].includes(p.key));
-  $("header").innerHTML = `
-    <h1>Application <span>Tracker</span></h1>
-    <nav aria-label="Main">
-      ${main.map(p => `<a href="${p.href}" class="${p.key === navActive ? "active" : ""}">${p.label}</a>`).join("")}
-      <span class="menu">
-        <button type="button" class="navbtn" id="contents-btn" aria-expanded="false" aria-controls="contents-menu">Contents &#9662;</button>
-        <div class="dropdown hidden" id="contents-menu">
-          <ul class="menu-list">
-            ${PAGES.map(p => `<li><a href="${p.href}"${p.key === active ? ' aria-current="page"' : ""}><b>${p.label}</b><span>${p.desc}</span></a></li>`).join("")}
-          </ul>
-        </div>
-      </span>
-      <span class="menu">
-        <button type="button" class="navbtn bell" id="bell" aria-label="Reminders" aria-expanded="false" aria-controls="notif-panel">${BELL_SVG}<span class="count hidden" id="bell-count">0</span></button>
-        <div class="dropdown right hidden" id="notif-panel">
-          <h3>Reminders</h3>
-          <ul class="list notif-list" id="notif-list"></ul>
-          <p style="margin:.75rem 0 0"><a href="/frontend/pages/to-do.html">Open the full to-do list</a></p>
-        </div>
-      </span>
-      <span id="header-user-name"></span>
-    <button type="button" class="navbtn" id="header-logout">
-        Log out
-    </button>
-    </nav>`;
-  initHeaderMenus();
+function renderHeader(active, verifySession = true) {
 
-  $("header-logout").addEventListener("click", logout);
+    const links = [
+        { key: "landing", href: "/", label: "Dashboard" },
+        { key: "resume", href: "/frontend/pages/resume.html", label: "Resume Editor" },
+        { key: "schedule", href: "/frontend/pages/schedule.html", label: "Schedule" },
+        { key: "todo", href: "/frontend/pages/to-do.html", label: "To-Do" },
+        { key: "account", href: "/frontend/pages/account.html", label: "Account" },
+        { key: "settings", href: "/frontend/pages/settings.html", label: "Settings" }
+    ];
 
-  checkAuth();
+    $("header").classList.add("shared-header");
+
+    $("header").innerHTML = `
+        <h1>Application <span>Tracker</span></h1>
+
+        <nav class="shared-navigation" aria-label="Main">
+
+            ${links.map(page => `
+                <a href="${page.href}"
+                    class="${page.key === active ||
+                    (active === "profile" && page.key === "account")
+                    ? "active" : ""}">
+                    ${page.label}
+                </a>
+            `).join("")}
+
+        </nav>
+
+        <div class="shared-user-bar">
+
+            <span class="menu">
+
+                <button type="button"
+                        class="navbtn bell"
+                        id="bell"
+                        aria-label="Reminders"
+                        aria-expanded="false"
+                        aria-controls="notif-panel">
+
+                    ${BELL_SVG}
+
+                    <span class="count hidden" id="bell-count">
+                        0
+                    </span>
+
+                </button>
+
+                <div class="dropdown right hidden" id="notif-panel">
+
+                    <h3>Reminders</h3>
+
+                    <ul class="list notif-list" id="notif-list"></ul>
+
+                    <p>
+                        <a href="/frontend/pages/schedule.html">
+                            Open Schedule
+                        </a>
+                    </p>
+
+                </div>
+
+            </span>
+
+            <a class="header-account-link"
+               href="/frontend/pages/account.html">
+                Signed in as
+                <strong id="header-user-name"></strong>
+            </a>
+
+            <button type="button"
+                    class="header-logout-button"
+                    id="header-logout">
+                Logout
+            </button>
+
+        </div>
+    `;
+
+    initHeaderMenus();
+
+    $("header-logout").addEventListener("click", logout);
+
+    if (verifySession) {
+        return checkAuth();
+    }
 }
  
 function initHeaderMenus() {
-  const pairs = [["contents-btn", "contents-menu"], ["bell", "notif-panel"]];
+  const pairs = [["bell", "notif-panel"]];
   const closeAll = () => pairs.forEach(([b, p]) => { $(b).setAttribute("aria-expanded", "false"); $(p).classList.add("hidden"); });
   pairs.forEach(([b, p]) => $(b).addEventListener("click", ev => {
     ev.stopPropagation();
@@ -359,4 +412,71 @@ async function logout() {
     } catch (error) {
         toast(error.message);
     }
+}
+
+/* ---------- Global loading system ---------- */
+
+function showLoading(message = "Loading your workspace...") {
+
+    let loader = document.getElementById("app-loader");
+
+    if (!loader) {
+
+        loader = document.createElement("div");
+
+        loader.id = "app-loader";
+        loader.setAttribute("role", "status");
+
+        loader.innerHTML = `
+            <div class="loader-spinner"></div>
+
+            <h2>Application <span>Tracker</span></h2>
+
+            <p id="loader-message"></p>
+
+            <button type="button" id="loader-retry" hidden>
+                Try Again
+            </button>
+        `;
+
+        document.body.appendChild(loader);
+
+        document.getElementById("loader-retry")
+            .addEventListener("click", () => {
+                window.location.reload();
+            });
+    }
+
+    loader.hidden = false;
+
+    loader.querySelector(".loader-spinner").hidden = false;
+
+    document.getElementById("loader-retry").hidden = true;
+
+    document.getElementById("loader-message")
+        .textContent = message;
+
+    document.body.classList.add("app-loading");
+}
+
+function hideLoading() {
+
+    const loader = document.getElementById("app-loader");
+
+    if (loader) {
+        loader.hidden = true;
+    }
+
+    document.body.classList.remove("app-loading");
+}
+
+function showLoadingError(message) {
+
+    showLoading(message);
+
+    document.querySelector("#app-loader .loader-spinner")
+        .hidden = true;
+
+    document.getElementById("loader-retry")
+        .hidden = false;
 }

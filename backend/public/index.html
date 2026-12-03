@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Application Tracker</title>
+    <link rel="stylesheet" href="/frontend/css/style.css">
 
     <style>
         body {
@@ -11,47 +12,6 @@
             font-family: Arial, sans-serif;
             background: #f5f6f9;
             color: #222;
-        }
-
-        header {
-            background: #0b2545;
-            border-bottom: 4px solid #c9a227;
-            color: #fff;
-            padding: 1rem 1.5rem;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: .5rem;
-        }
-
-        header h1 {
-            margin: 0;
-            font-size: 1.4rem;
-        }
-
-        header h1 span {
-            color: #c9a227;
-        }
-
-        header nav {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 16px;
-        }
-
-        nav a {
-            color: #fff;
-            text-decoration: none;
-            padding-bottom: 3px;
-            font-size: 14px;
-        }
-
-        nav a:hover,
-        nav a.active {
-            color: #c9a227;
-            border-bottom: 2px solid #c9a227;
         }
 
         main {
@@ -129,14 +89,6 @@
             display: block;
         }
 
-        body:not(.logged-in) nav {
-            display: none;
-        }
-
-        body.logged-in #login-screen {
-            display: none;
-        }
-
         #applications {
             margin-top: 2rem;
         }
@@ -146,20 +98,6 @@
             justify-content: space-between;
             align-items: center;
             gap: 1rem;
-        }
-
-        /* User bar */
-
-        #user-bar {
-            align-items: center;
-            gap: 15px;
-            color: white;
-            font-size: 14px;
-        }
-
-        #user-bar button {
-            margin-top: 0;
-            padding: 8px 16px;
         }
 
         /* Application list */
@@ -368,20 +306,6 @@
 
         /* Responsive layout */
 
-        @media (max-width: 1100px) {
-            header nav {
-                order: 3;
-                width: 100%;
-                padding-top: 12px;
-            }
-        }
-
-        @media (max-width: 600px) {
-            #user-bar {
-                flex-wrap: wrap;
-            }
-        }
-
         @media (max-width: 480px) {
             .application-row {
                 padding: 14px 10px;
@@ -395,51 +319,29 @@
             cursor: not-allowed;
         }
     </style>
-
-    <script
-        src="https://accounts.google.com/gsi/client"
-        async defer>
-    </script>
 </head>
 
-<body>
+<body class="app-loading">
 
-    <header>
-        <h1>Application <span>Tracker</span></h1>
+    <div id="app-loader" role="status">
 
-        <nav>
-            <a href="/" class="active">Dashboard</a>
-            <a href="/frontend/pages/resume.html">Resume Editor</a>
-            <a href="/frontend/pages/schedule.html">Schedule</a>
-            <a href="/frontend/pages/to-do.html">To-Do</a>
-            <a href="/frontend/pages/profile.html">Profile</a>
-            <a href="/frontend/pages/account.html">Account</a>
-            <a href="/frontend/pages/settings.html">Settings</a>
-        </nav>
+        <div class="loader-spinner"></div>
 
-        <div id="user-bar" style="display: none;">
-            <span>
-                Signed in as <strong id="user-name"></strong>
-            </span>
+        <h2>Application <span>Tracker</span></h2>
 
-            <button id="logout-button" type="button">
-                Logout
-            </button>
-        </div>
-    </header>
+        <p id="loader-message">
+            Loading your workspace...
+        </p>
+
+        <button type="button" id="loader-retry" hidden>
+            Try Again
+        </button>
+
+    </div>
+
+    <header id="header"></header>
 
     <main>
-
-        <!-- Login screen -->
-
-        <div id="login-screen" class="box">
-            <h2>Welcome to Application Tracker</h2>
-
-            <p>Sign in with Google to manage your job applications.</p>
-
-            <div id="google-button"></div>
-            <p id="login-message"></p>
-        </div>
 
         <!-- Dashboard -->
 
@@ -626,153 +528,78 @@
 
     </main>
 
+    <script src="/frontend/js/app.js"></script>
+
     <script>
 
-        const CLIENT_ID =
-            "68906324915-ep5ptlk975jpc0jr0gte8m184hkdlm4p.apps.googleusercontent.com";
+       /* ---------- Dashboard authentication ---------- */
 
-        /* Authentication */
-
-        function showLoggedIn(student) {
-            document.body.classList.add("logged-in");
-
-            document.getElementById("user-bar").style.display =
-                "flex";
-
-            document.getElementById("user-name").textContent =
-                student.name;
-
-            document.getElementById("login-message").textContent =
-                "";
-
-            loadApplications();
-        }
-
-        function showLoggedOut() {
-            document.body.classList.remove("logged-in");
-
-            document.getElementById("user-bar").style.display =
-                "none";
-        }
-
-        async function handleGoogleLogin(response) {
-
-            const message =
-                document.getElementById("login-message");
-
-            message.textContent = "Signing in...";
-
-            try {
-
-                const res = await fetch("/api/auth/google", {
-                    method: "POST",
-
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-
-                    credentials: "same-origin",
-
-                    body: JSON.stringify({
-                        credential: response.credential
-                    })
-                });
-
-                const data = await res.json();
-
-                if (!res.ok) {
-                    throw new Error(
-                        data.error || "Google login failed"
-                    );
-                }
-
-                showLoggedIn(data.student);
-
-            } catch (error) {
-                message.textContent = error.message;
-            }
-        }
+        document.getElementById("loader-retry")
+            .addEventListener("click", () => {
+                window.location.reload();
+            });
 
         async function checkSession() {
 
+            showLoading("Verifying your session...");
+
             try {
 
-                const res = await fetch("/api/auth/me", {
+                const response = await fetch("/api/auth/me", {
                     credentials: "same-origin",
-                    cache: "no-store"
+                    cache: "no-store",
+                    signal: AbortSignal.timeout(60000)
                 });
 
-                if (!res.ok) {
+                if (response.status === 401) {
+
                     window.location.replace(
                         "/frontend/pages/login.html"
                     );
+
                     return;
                 }
 
-                const data = await res.json();
+                if (!response.ok) {
+                    throw new Error("Unable to verify your session");
+                }
 
-                showLoggedIn(data.student || data);
+                const data = await response.json();
+
+                if (!data.student) {
+                    throw new Error("Invalid session response");
+                }
+
+                currentStudent = data.student;
+
+                // Create the same header used on every other page.
+                renderHeader("landing", false);
+
+                document.getElementById("header-user-name")
+                    .textContent = currentStudent.name;
+
+                document.body.classList.add("logged-in");
+
+                showLoading("Loading your applications...");
+
+                await loadApplications();
+
+                hideLoading();
 
             } catch (error) {
 
-                window.location.replace(
-                    "/frontend/pages/login.html"
+                console.error(error);
+
+                showLoadingError(
+                    "Unable to load your workspace. Please try again."
                 );
             }
         }
 
-        document.getElementById("logout-button")
-            .addEventListener("click", async function logout() {
-
-                try {
-
-                    const response = await fetch(
-                        "/api/auth/logout",
-                        {
-                            method: "POST",
-                            credentials: "same-origin"
-                        }
-                    );
-
-                    if (!response.ok) {
-                        throw new Error("Logout failed");
-                    }
-
-                    window.location.replace(
-                        "/frontend/pages/login.html"
-                    );
-
-                } catch (error) {
-                    alert(error.message);
-                }
-            });
-
-        window.addEventListener("load", () => {
-
-            if (window.google?.accounts?.id) {
-
-                google.accounts.id.initialize({
-                    client_id: CLIENT_ID,
-                    callback: handleGoogleLogin
-                });
-
-                google.accounts.id.renderButton(
-                    document.getElementById("google-button"),
-                    {
-                        theme: "outline",
-                        size: "large"
-                    }
-                );
-
-            } else {
-
-                document.getElementById("login-message")
-                    .textContent =
-                    "Google Sign-In could not load. Refresh the page.";
-            }
-
-            checkSession();
-        });
+        document.addEventListener(
+            "DOMContentLoaded",
+            checkSession
+        );
 
         /* Application popup variables */
 
@@ -963,7 +790,8 @@
                     "/api/applications",
                     {
                         credentials: "same-origin",
-                        cache: "no-store"
+                        cache: "no-store",
+                        signal: AbortSignal.timeout(60000)
                     }
                 );
 
