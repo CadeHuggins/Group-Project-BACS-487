@@ -246,7 +246,16 @@ app.post("/api/auth/google", async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Google authentication error:", error.message);
+    console.error("Google authentication error:", {
+        name: error.name,
+        message: error.message,
+        code: error.code,
+        cause: error.cause?.code,
+        errors: error.errors?.map(e => ({
+            code: e.code,
+            message: e.message
+        }))
+    });
 
     res.status(401).json({
       error: "Google authentication failed"

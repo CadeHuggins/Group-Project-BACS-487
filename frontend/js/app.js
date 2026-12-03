@@ -197,9 +197,17 @@ function renderHeader(active, verifySession = true) {
 
     const links = [
         { key: "landing", href: "/", label: "Dashboard" },
-        { key: "resume", href: "/frontend/pages/resume.html", label: "Resume Editor" },
+        {
+            key: "resume",
+            href: "/frontend/pages/coming-soon.html?feature=resume",
+            label: "Resume Editor"
+        },
         { key: "schedule", href: "/frontend/pages/schedule.html", label: "Schedule" },
-        { key: "todo", href: "/frontend/pages/to-do.html", label: "To-Do" },
+        {
+            key: "todo",
+            href: "/frontend/pages/coming-soon.html?feature=todo",
+            label: "To-Do"
+        },
         { key: "account", href: "/frontend/pages/account.html", label: "Account" },
         { key: "settings", href: "/frontend/pages/settings.html", label: "Settings" }
     ];

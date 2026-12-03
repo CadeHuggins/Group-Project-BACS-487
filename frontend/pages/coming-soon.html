@@ -1,0 +1,222 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Coming Soon | Application Tracker</title>
+
+    <link rel="stylesheet" href="/frontend/css/style.css">
+
+    <style>
+
+        body {
+            margin: 0;
+            background: #f4f5f8;
+        }
+
+        .coming-soon-container {
+            min-height: 75vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 30px;
+            box-sizing: border-box;
+        }
+
+        .coming-soon-card {
+            background: white;
+            width: 100%;
+            max-width: 650px;
+            padding: 60px 35px;
+            border-radius: 12px;
+            border: 1px solid #e0e3e9;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
+            text-align: center;
+            box-sizing: border-box;
+        }
+
+        .coming-soon-icon {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 90px;
+            height: 90px;
+            margin: 0 auto 25px;
+            background: #f7f0da;
+            color: #a8861c;
+            border-radius: 50%;
+        }
+
+        .development-label {
+            color: #777;
+            font-size: 12px;
+            font-weight: bold;
+            letter-spacing: 2px;
+        }
+
+        .coming-soon-card h1 {
+            color: #0b2545;
+            font-size: 36px;
+            margin: 18px 0 8px;
+        }
+
+        .coming-soon-card h2 {
+            color: #a8861c;
+            font-size: 24px;
+            margin: 0 0 20px;
+        }
+
+        .coming-soon-description {
+            color: #64748b;
+            font-size: 16px;
+            line-height: 1.7;
+            max-width: 450px;
+            margin: 0 auto 30px;
+        }
+
+        .dashboard-button {
+            display: inline-block;
+            background: #0b2545;
+            color: white;
+            padding: 14px 24px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+
+        .dashboard-button:hover {
+            background: #173d69;
+            color: white;
+        }
+
+    </style>
+</head>
+
+<body class="app-loading">
+
+    <header id="header"></header>
+
+    <main class="coming-soon-container">
+
+        <section class="coming-soon-card">
+
+            <div class="coming-soon-icon">
+
+                <svg width="44" height="44"
+                     viewBox="0 0 24 24"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="1.6"
+                     stroke-linecap="round"
+                     stroke-linejoin="round">
+
+                    <rect x="3" y="7" width="18"
+                          height="8" rx="1"/>
+
+                    <path d="M6 15v5M18 15v5
+                             M7 7l5 8M13 7l5 8
+                             M3 20h6M15 20h6"/>
+
+                </svg>
+
+            </div>
+
+            <span class="development-label">
+                UNDER DEVELOPMENT
+            </span>
+
+            <h1 id="feature-title"></h1>
+
+            <h2>Coming Soon</h2>
+
+            <p class="coming-soon-description"
+               id="feature-description">
+            </p>
+
+            <a href="/" class="dashboard-button">
+                Return to Dashboard
+            </a>
+
+        </section>
+
+    </main>
+
+    <script src="/frontend/js/app.js"></script>
+
+    <script>
+
+        const features = {
+
+            resume: {
+                title: "Resume Editor",
+                description:
+                    "We're currently working on this feature. You'll soon be able to create, manage and tailor your resume directly from Application Tracker."
+            },
+
+            todo: {
+                title: "To-Do",
+                description:
+                    "We're currently working on this feature. You'll soon be able to organize tasks, manage priorities and keep track of your job search responsibilities."
+            }
+
+        };
+
+        const params = new URLSearchParams(
+            window.location.search
+        );
+
+        const requestedFeature = params.get("feature");
+
+        const feature = Object.hasOwn(
+            features,
+            requestedFeature
+        ) ? requestedFeature : "resume";
+
+        document.getElementById("feature-title")
+            .textContent = features[feature].title;
+
+        document.getElementById("feature-description")
+            .textContent = features[feature].description;
+
+        document.title =
+            features[feature].title +
+            " | Coming Soon";
+
+        async function initializePage() {
+
+            showLoading("Loading your workspace...");
+
+            try {
+
+                const student = await renderHeader(feature);
+
+                if (!student) {
+
+                    showLoadingError(
+                        "Unable to verify your session."
+                    );
+
+                    return;
+                }
+
+                hideLoading();
+
+            } catch (error) {
+
+                console.error(error);
+
+                showLoadingError(
+                    "Unable to load your workspace."
+                );
+            }
+        }
+
+        initializePage();
+
+    </script>
+
+</body>
+</html>
