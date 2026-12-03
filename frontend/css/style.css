@@ -578,3 +578,124 @@ header.shared-header {
         flex-shrink: 1;
     }
 }
+
+/* =========================================
+   Notification center
+   ========================================= */
+
+#notif-panel {
+    width: 390px;
+    max-width: calc(100vw - 32px);
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 0;
+    max-height: 75vh;
+    overflow-y: auto;
+    border-radius: 5px;
+}
+
+.notification-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 16px;
+    border-bottom: 1px solid #ddd;
+}
+
+.notification-heading h3 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.notification-heading button {
+    background: transparent;
+    color: #0b2545;
+    padding: 0;
+    margin: 0;
+    font-size: 12px;
+}
+
+#notif-list .notification-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+
+    padding: 15px 16px;
+    border-left: 4px solid transparent;
+    border-bottom: 1px solid #e6e8ee;
+
+    background: white;
+}
+
+#notif-list .notification-item.unread {
+    background: #f3f6fc;
+    border-left-color: #c9a227;
+}
+
+#notif-list .notification-item.overdue {
+    border-left-color: #b42318;
+}
+
+.notification-type {
+    font-size: 11px;
+    font-weight: bold;
+    text-transform: uppercase;
+    color: #666;
+}
+
+.notification-item strong {
+    font-size: 14px;
+    color: #0b2545;
+    overflow-wrap: anywhere;
+}
+
+.notification-detail {
+    font-size: 13px;
+    color: #666;
+}
+
+.notification-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+    margin-top: 5px;
+}
+
+.notification-actions button,
+.notification-actions a {
+    background: transparent;
+    color: #0b2545;
+    font-size: 12px;
+    font-weight: bold;
+    padding: 0;
+    margin: 0;
+    text-decoration: none;
+}
+
+.notification-actions button:hover,
+.notification-actions a:hover {
+    color: #a8861c;
+    text-decoration: underline;
+}
+
+.notification-footer {
+    display: flex;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-top: 1px solid #ddd;
+    background: #f5f6f9;
+}
+
+.notification-footer a {
+    color: #0b2545;
+    font-size: 13px;
+    text-decoration: none;
+}
+
+#notif-list .none {
+    padding: 24px 12px;
+    text-align: center;
+}

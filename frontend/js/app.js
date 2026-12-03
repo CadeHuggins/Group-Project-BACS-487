@@ -243,17 +243,33 @@ function renderHeader(active, verifySession = true) {
 
                 <div class="dropdown right hidden" id="notif-panel">
 
-                    <h3>Reminders</h3>
+                  <div class="notification-heading">
 
-                    <ul class="list notif-list" id="notif-list"></ul>
+                      <h3>Notifications</h3>
 
-                    <p>
-                        <a href="/frontend/pages/schedule.html">
-                            Open Schedule
-                        </a>
-                    </p>
+                      <button type="button" id="read-all-notifications">
+                          Mark all as read
+                      </button>
 
-                </div>
+                  </div>
+
+                  <ul class="list notif-list" id="notif-list">
+                      <li class="none">Loading notifications...</li>
+                  </ul>
+
+                  <div class="notification-footer">
+
+                      <a href="/frontend/pages/schedule.html">
+                          Open Schedule
+                      </a>
+
+                      <a href="/frontend/pages/settings.html?tab=notifications">
+                          Settings
+                      </a>
+
+                  </div>
+
+              </div>
 
             </span>
 
@@ -276,8 +292,25 @@ function renderHeader(active, verifySession = true) {
 
     $("header-logout").addEventListener("click", logout);
 
+    $("read-all-notifications").addEventListener(
+        "click",
+        markAllNotificationsRead
+    );
+
     if (verifySession) {
-        return checkAuth();
+
+        return checkAuth().then(student => {
+
+            if (student) {
+                refreshBell();
+            }
+
+            return student;
+        });
+
+    } else {
+
+        refreshBell();
     }
 }
  
@@ -297,18 +330,246 @@ function initHeaderMenus() {
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeAll(); });
 }
  
-function refreshBell() {
+/* ---------- Database notification system ---------- */
+
+let notifications = [];
+
+async function notificationRequest(url, method = "GET", body) {
+
+    const response = await fetch(url, {
+        method,
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: body ? JSON.stringify(body) : undefined
+    });
+
+    if (response.status === 401) {
+        window.location.replace(
+            "/frontend/pages/login.html"
+        );
+
+        throw new Error("Session expired");
+    }
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(
+            data.error || "Notification request failed"
+        );
+    }
+
+    return data;
+}
+
+
+async function refreshBell() {
+
     const count = $("bell-count");
     const list = $("notif-list");
 
-    if (count) {
-        count.textContent = "0";
+    if (!count || !list) return;
+
+    try {
+
+        const today = ymd(new Date());
+
+        const data = await notificationRequest(
+            `/api/notifications?today=${today}`
+        );
+
+        notifications = data.notifications;
+
+        count.textContent = data.unreadCount;
+
+        count.classList.toggle(
+            "hidden",
+            data.unreadCount === 0
+        );
+
+        renderNotifications();
+
+    } catch (error) {
+
+        console.error(error);
+
+        list.textContent =
+            "Unable to load notifications.";
+
         count.classList.add("hidden");
     }
+}
 
-    if (list) {
-        list.innerHTML =
-            '<li class="none">Reminders are temporarily unavailable.</li>';
+
+function renderNotifications() {
+
+    const list = $("notif-list");
+
+    if (!list) return;
+
+    list.replaceChildren();
+
+    if (notifications.length === 0) {
+
+        const empty = document.createElement("li");
+
+        empty.className = "none";
+        empty.textContent = "You're all caught up!";
+
+        list.appendChild(empty);
+
+        return;
+    }
+
+    notifications.forEach(notification => {
+
+        const item = document.createElement("li");
+
+        item.className = "notification-item";
+
+        if (!notification.is_read) {
+            item.classList.add("unread");
+        }
+
+        if (notification.days_until < 0) {
+            item.classList.add("overdue");
+        }
+
+        const type = document.createElement("span");
+
+        type.className = "notification-type";
+        type.textContent = notification.type;
+
+        const title = document.createElement("strong");
+
+        title.textContent = notification.title;
+
+        const detail = document.createElement("span");
+
+        detail.className = "notification-detail";
+
+        detail.textContent =
+            dueText(notification.date) +
+            (notification.time
+                ? " at " + notification.time
+                : "");
+
+        const actions = document.createElement("div");
+
+        actions.className = "notification-actions";
+
+        const open = document.createElement("a");
+
+        open.textContent = "View";
+
+        open.href = notification.application_id
+            ? `/?application=${encodeURIComponent(notification.application_id)}`
+            : "/frontend/pages/schedule.html";
+
+        open.addEventListener("click", event => {
+
+            if (
+                notification.application_id &&
+                window.location.pathname === "/" &&
+                typeof openApplicationById === "function"
+            ) {
+                event.preventDefault();
+
+                $("notif-panel").classList.add("hidden");
+                $("bell").setAttribute("aria-expanded", "false");
+
+                openApplicationById(notification.application_id);
+            }
+        });
+
+        actions.appendChild(open);
+
+        if (!notification.is_read) {
+
+            const read = document.createElement("button");
+
+            read.type = "button";
+            read.textContent = "Mark as read";
+
+            read.addEventListener("click", () => {
+                updateNotification(
+                    notification.key,
+                    "read"
+                );
+            });
+
+            actions.appendChild(read);
+        }
+
+        const dismiss = document.createElement("button");
+
+        dismiss.type = "button";
+        dismiss.textContent = "Dismiss";
+
+        dismiss.addEventListener("click", () => {
+            updateNotification(
+                notification.key,
+                "dismiss"
+            );
+        });
+
+        actions.appendChild(dismiss);
+
+        item.append(
+            type,
+            title,
+            detail,
+            actions
+        );
+
+        list.appendChild(item);
+    });
+}
+
+
+async function updateNotification(key, action) {
+
+    try {
+
+        await notificationRequest(
+            "/api/notifications",
+            "PATCH",
+            {
+                key,
+                action,
+                today: ymd(new Date())
+            }
+        );
+
+        await refreshBell();
+
+    } catch (error) {
+
+        toast(error.message);
+    }
+}
+
+
+async function markAllNotificationsRead() {
+
+    try {
+
+        await notificationRequest(
+            "/api/notifications/read-all",
+            "POST",
+            {
+                today: ymd(new Date())
+            }
+        );
+
+        await refreshBell();
+
+    } catch (error) {
+
+        toast(error.message);
     }
 }
  

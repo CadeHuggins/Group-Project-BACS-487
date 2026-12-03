@@ -586,6 +586,25 @@
 
                 hideLoading();
 
+                // Open an application selected from a notification.
+
+                const url = new URL(window.location.href);
+
+                const applicationId = url.searchParams.get("application");
+
+                if (applicationId) {
+
+                    openApplicationById(applicationId);
+
+                    url.searchParams.delete("application");
+
+                    window.history.replaceState(
+                        {},
+                        "",
+                        url.pathname + url.search + url.hash
+                    );
+                }
+
             } catch (error) {
 
                 console.error(error);
@@ -778,6 +797,22 @@
             });
 
         /* Load applications as individual buttons */
+        
+        let loadedApplications = [];
+
+        function openApplicationById(id) {
+
+            const application = loadedApplications.find(
+                item => String(item.id) === String(id)
+            );
+
+            if (!application) {
+                toast("Application could not be found.");
+                return;
+            }
+
+            openDetails(application);
+        }
 
         async function loadApplications() {
 
@@ -818,6 +853,8 @@
                 if (applications.length === 0) {
                     list.textContent = "No applications yet.";
                 }
+
+                loadedApplications = applications;
 
                 applications.forEach(application => {
 

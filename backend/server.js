@@ -1674,6 +1674,425 @@ app.post("/api/auth/complete-registration", async (req, res) => {
   }
 });
 
+/* =========================================
+   Notification system
+   ========================================= */
+
+async function getStudentNotifications(studentId, today) {
+
+    const result = await pool.query(
+        `
+        WITH preferences AS (
+            SELECT
+                COALESCE(s.followup, TRUE) AS followup,
+                COALESCE(s.deadline, TRUE) AS deadline,
+                COALESCE(s.events, TRUE) AS events,
+                COALESCE(s.deadline_days, 7) AS alert_days
+            FROM students u
+            LEFT JOIN student_settings s
+                ON s.student_id = u.id
+            WHERE u.id = $1
+        ),
+
+        candidates AS (
+
+            /* Application follow-ups */
+
+            SELECT
+                'application-followup-' || a.id ||
+                    '-' || TO_CHAR(a.follow_up_date, 'YYYY-MM-DD')
+                    AS notification_key,
+
+                'Follow-up' AS type,
+
+                a.company || ' - ' || a.position AS title,
+
+                a.follow_up_date AS due_date,
+
+                NULL::text AS event_time,
+
+                a.id::text AS application_id,
+
+                NULL::text AS event_id
+
+            FROM applications a
+            CROSS JOIN preferences p
+
+            WHERE a.student_id = $1
+                AND p.followup = TRUE
+                AND a.status IN ('Applied', 'Interview')
+                AND a.follow_up_date IS NOT NULL
+                AND a.follow_up_date <=
+                    $2::date + p.alert_days
+
+            UNION ALL
+
+            /* Application deadlines */
+
+            SELECT
+                'application-deadline-' || a.id ||
+                    '-' || TO_CHAR(a.deadline, 'YYYY-MM-DD'),
+
+                'Deadline',
+
+                a.company || ' - ' || a.position,
+
+                a.deadline,
+
+                NULL::text,
+
+                a.id::text,
+
+                NULL::text
+
+            FROM applications a
+            CROSS JOIN preferences p
+
+            WHERE a.student_id = $1
+                AND p.deadline = TRUE
+                AND a.status IN (
+                    'Saved', 'Applied', 'Interview'
+                )
+                AND a.deadline IS NOT NULL
+                AND a.deadline <=
+                    $2::date + p.alert_days
+
+            UNION ALL
+
+            /* Manually scheduled calendar events */
+
+            SELECT
+                'event-' || e.id || '-' ||
+                    e.type || '-' ||
+                    TO_CHAR(e.event_date, 'YYYY-MM-DD') ||
+                    '-' || COALESCE(
+                        TO_CHAR(e.event_time, 'HH24:MI'),
+                        'all-day'
+                    ),
+
+                e.type,
+
+                e.title,
+
+                e.event_date,
+
+                TO_CHAR(e.event_time, 'HH24:MI'),
+
+                NULL::text,
+
+                e.id::text
+
+            FROM events e
+            CROSS JOIN preferences p
+
+            WHERE e.student_id = $1
+
+                AND e.event_date <=
+                    $2::date + p.alert_days
+
+                AND (
+                    (e.type = 'Deadline'
+                        AND p.deadline = TRUE)
+
+                    OR
+
+                    (e.type = 'Follow-up'
+                        AND p.followup = TRUE)
+
+                    OR
+
+                    (e.type IN (
+                        'Interview', 'Career Fair', 'Other'
+                    )
+                        AND p.events = TRUE
+                        AND e.event_date >= $2::date)
+                )
+        )
+
+        SELECT
+            c.notification_key AS key,
+            c.type,
+            c.title,
+
+            TO_CHAR(
+                c.due_date,
+                'YYYY-MM-DD'
+            ) AS date,
+
+            c.event_time AS time,
+            c.application_id,
+            c.event_id,
+
+            (c.due_date - $2::date) AS days_until,
+
+            (n.read_at IS NOT NULL) AS is_read,
+
+            (n.dismissed_at IS NOT NULL) AS is_dismissed
+
+        FROM candidates c
+
+        LEFT JOIN notification_states n
+            ON n.student_id = $1
+            AND n.notification_key = c.notification_key
+
+        WHERE n.dismissed_at IS NULL
+
+        ORDER BY c.due_date ASC,
+                 c.event_time ASC NULLS LAST,
+                 c.notification_key ASC
+        `,
+        [studentId, today]
+    );
+
+    return result.rows;
+}
+
+
+/* ----- Validate notification date ----- */
+
+function validNotificationDate(date) {
+
+    return (
+        typeof date === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        !date.startsWith("0000-") &&
+        !Number.isNaN(Date.parse(date)) &&
+        new Date(date).toISOString().slice(0, 10) === date
+    );
+}
+
+
+/* ----- Get notifications ----- */
+
+app.get(
+    "/api/notifications",
+    requireLogin,
+    async (req, res) => {
+
+        try {
+
+            const today = req.query.today;
+
+            if (!validNotificationDate(today)) {
+                return res.status(400).json({
+                    error: "A valid current date is required"
+                });
+            }
+
+            const notifications =
+                await getStudentNotifications(
+                    req.session.studentId,
+                    today
+                );
+
+            const unreadCount = notifications.filter(
+                notification => !notification.is_read
+            ).length;
+
+            res.set("Cache-Control", "no-store");
+
+            res.json({
+                notifications,
+                unreadCount
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Get notifications error:",
+                error.message
+            );
+
+            res.status(500).json({
+                error: "Failed to load notifications"
+            });
+        }
+    }
+);
+
+
+/* ----- Mark notification as read or dismissed ----- */
+
+app.patch(
+    "/api/notifications",
+    requireLogin,
+    async (req, res) => {
+
+        try {
+
+            const { key, action, today } = req.body || {};
+
+            if (
+                typeof key !== "string" ||
+                !key ||
+                key.length > 150 ||
+                !["read", "dismiss"].includes(action) ||
+                !validNotificationDate(today)
+            ) {
+                return res.status(400).json({
+                    error: "Invalid notification request"
+                });
+            }
+
+            const studentId = req.session.studentId;
+
+            const notifications =
+                await getStudentNotifications(
+                    studentId,
+                    today
+                );
+
+            const exists = notifications.some(
+                notification => notification.key === key
+            );
+
+            if (!exists) {
+                return res.status(404).json({
+                    error: "Notification not found"
+                });
+            }
+
+            await pool.query(
+                `
+                INSERT INTO notification_states (
+                    student_id,
+                    notification_key,
+                    read_at,
+                    dismissed_at
+                )
+
+                VALUES (
+                    $1,
+                    $2,
+                    NOW(),
+                    CASE
+                        WHEN $3::text = 'dismiss'
+                        THEN NOW()
+                        ELSE NULL
+                    END
+                )
+
+                ON CONFLICT (
+                    student_id,
+                    notification_key
+                )
+
+                DO UPDATE SET
+
+                    read_at = COALESCE(
+                        notification_states.read_at,
+                        NOW()
+                    ),
+
+                    dismissed_at = CASE
+                        WHEN $3::text = 'dismiss'
+                        THEN NOW()
+                        ELSE notification_states.dismissed_at
+                    END
+                `,
+                [studentId, key, action]
+            );
+
+            res.json({
+                message: action === "dismiss"
+                    ? "Notification dismissed"
+                    : "Notification marked as read"
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Update notification error:",
+                error.message
+            );
+
+            res.status(500).json({
+                error: "Failed to update notification"
+            });
+        }
+    }
+);
+
+
+/* ----- Mark all notifications as read ----- */
+
+app.post(
+    "/api/notifications/read-all",
+    requireLogin,
+    async (req, res) => {
+
+        try {
+
+            const { today } = req.body || {};
+
+            if (!validNotificationDate(today)) {
+                return res.status(400).json({
+                    error: "Invalid current date"
+                });
+            }
+
+            const studentId = req.session.studentId;
+
+            const notifications =
+                await getStudentNotifications(
+                    studentId,
+                    today
+                );
+
+            const keys = notifications
+                .filter(notification => !notification.is_read)
+                .map(notification => notification.key);
+
+            if (keys.length > 0) {
+
+                await pool.query(
+                    `
+                    INSERT INTO notification_states (
+                        student_id,
+                        notification_key,
+                        read_at
+                    )
+
+                    SELECT
+                        $1,
+                        notification_key,
+                        NOW()
+
+                    FROM UNNEST($2::text[])
+                        AS items(notification_key)
+
+                    ON CONFLICT (
+                        student_id,
+                        notification_key
+                    )
+
+                    DO UPDATE SET read_at = COALESCE(
+                        notification_states.read_at,
+                        NOW()
+                    )
+                    `,
+                    [studentId, keys]
+                );
+            }
+
+            res.json({
+                message: "All notifications marked as read"
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Read all notifications error:",
+                error.message
+            );
+
+            res.status(500).json({
+                error: "Failed to update notifications"
+            });
+        }
+    }
+);
+
 // Start the server
 app.listen(PORT, "0.0.0.0", () => {
     console.log(`Backend running on port ${PORT}`);
